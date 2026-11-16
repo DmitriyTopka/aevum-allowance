@@ -414,7 +414,9 @@ contract AllowanceHandler is AllowanceBase {
         bool expected = policy[key].status != SessionPolicy.STATUS_ACTIVE;
 
         vm.prank(owner);
-        try account.grantKey(key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, p.maxOps, list) {
+        try account.grantKey(
+            key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, p.maxOps, MAX_COST, list
+        ) {
             if (!expected) {
                 modelDrift++;
             }

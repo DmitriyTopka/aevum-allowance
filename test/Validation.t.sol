@@ -103,7 +103,7 @@ contract ValidationTest is AllowanceBase {
         calls[0] = abi.encodeCall(AllowanceAccount.transferOwnership, (agent));
         calls[1] = abi.encodeCall(
             AllowanceAccount.grantKey,
-            (agent, 1, type(uint128).max, uint32(DAY), 0, validUntil, MAX_OPS, _threeRecipients())
+            (agent, 1, type(uint128).max, uint32(DAY), 0, validUntil, MAX_OPS, MAX_COST, _threeRecipients())
         );
         calls[2] = abi.encodeCall(AllowanceAccount.withdrawDepositTo, (payable(agent), 1 ether));
         calls[3] = abi.encodeCall(AllowanceAccount.addRecipient, (agent, agent));

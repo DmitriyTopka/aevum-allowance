@@ -22,6 +22,9 @@ abstract contract AllowanceBase is Test {
     uint128 internal constant MAX_SINGLE = 500_000; // 0.5
     uint128 internal constant MAX_DAILY = 1_000_000; // 1.0
     uint32 internal constant MAX_OPS = 30; // pay() calls per hour, the arena value
+    // Most wei one agent operation may reserve for gas, the arena value:
+    // 350 000 gas at 2 gwei. The operations of _op() reserve 650 000 gas at 1 gwei.
+    uint128 internal constant MAX_COST = 0.0007 ether;
 
     EntryPoint internal entryPoint;
     MockFiatToken internal token;
@@ -90,7 +93,27 @@ abstract contract AllowanceBase is Test {
         uint32 maxOps
     ) internal {
         vm.prank(owner);
-        account.grantKey(key, maxSingle, maxDaily, window, validAfter, until, maxOps, _threeRecipients());
+        account.grantKey(key, maxSingle, maxDaily, window, validAfter, until, maxOps, MAX_COST, _threeRecipients());
+    }
+
+    /// Second key with the usual limits and a gas cap of its own.
+    function _grantCost(address key, uint128 maxCost) internal {
+        vm.prank(owner);
+        account.grantKey(key, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil, MAX_OPS, maxCost, _threeRecipients());
+    }
+
+    /// Gas fields of an operation: the three limits and the two fees.
+    function _setGas(
+        PackedUserOperation memory op,
+        uint256 verificationGas,
+        uint256 callGas,
+        uint256 preVerificationGas,
+        uint256 maxFee,
+        uint256 priorityFee
+    ) internal pure {
+        op.accountGasLimits = bytes32((verificationGas << 128) | callGas);
+        op.preVerificationGas = preVerificationGas;
+        op.gasFees = bytes32((priorityFee << 128) | maxFee);
     }
 
     function _payCall(address key, address to, uint256 amount) internal pure returns (bytes memory) {

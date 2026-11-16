@@ -228,7 +228,9 @@ contract BoundariesTest is AllowanceBase {
 
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "validUntil is in the past"));
-        account.grantKey(agentB, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, uint48(block.timestamp), MAX_OPS, list);
+        account.grantKey(
+            agentB, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, uint48(block.timestamp), MAX_OPS, MAX_COST, list
+        );
 
         _grantB(MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, uint48(block.timestamp + 1));
         _payB(payeeA, 1000);

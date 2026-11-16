@@ -40,6 +40,7 @@ library SessionPolicy {
         uint8 status;
         uint32 maxOpsPerHour; // cap of pay() calls per calendar hour, never zero
         uint64 opsHourIndex; // block.timestamp / 3600 at the last pay()
+        uint128 maxCostPerOp; // most wei one operation of the key may reserve for gas, never zero
     }
 
     /// @notice Why a policy cannot be granted. Empty string means it is fine.
@@ -50,6 +51,7 @@ library SessionPolicy {
         uint48 validAfter,
         uint48 validUntil,
         uint32 maxOpsPerHour,
+        uint128 maxCostPerOp,
         uint256 recipientCount,
         uint256 nowTs
     ) internal pure returns (string memory) {
@@ -57,6 +59,7 @@ library SessionPolicy {
         if (maxSingle > maxDaily) return "maxSingle above maxDaily";
         if (window < MIN_WINDOW) return "window shorter than one hour";
         if (maxOpsPerHour == 0) return "maxOpsPerHour is zero";
+        if (maxCostPerOp == 0) return "maxCostPerOp is zero";
         if (validUntil <= nowTs) return "validUntil is in the past";
         if (validAfter >= validUntil) return "validAfter not before validUntil";
         if (recipientCount == 0) return "no recipients";
@@ -87,6 +90,14 @@ library SessionPolicy {
     function lockedUntil(uint32 opsCount, uint32 maxOpsPerHour, uint64 opsHourIndex) internal pure returns (uint48) {
         if (opsCount < maxOpsPerHour) return 0;
         return uint48((uint256(opsHourIndex) + 1) * HOUR);
+    }
+
+    /// @notice Whether `gas` units at `maxFeePerGas` wei each cost more than `cap` wei.
+    /// This product is what the EntryPoint reserves from the deposit before it
+    /// runs an operation, and it never charges more than it reserved.
+    /// Written as a division so that no input can overflow.
+    function costAbove(uint256 gas, uint256 maxFeePerGas, uint256 cap) internal pure returns (bool) {
+        return maxFeePerGas != 0 && gas > cap / maxFeePerGas;
     }
 
     /// @notice Amount already spent in the window that contains `nowTs`.

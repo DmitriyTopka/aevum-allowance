@@ -39,7 +39,8 @@ contract AllowanceAccount is BaseAccount {
         uint48 validUntil,
         address[] recipients,
         uint32 epoch,
-        uint32 maxOpsPerHour
+        uint32 maxOpsPerHour,
+        uint128 maxCostPerOp
     );
     event KeyRevoked(address indexed key, uint32 epoch);
     event RecipientAdded(address indexed key, address indexed to);
@@ -64,6 +65,8 @@ contract AllowanceAccount is BaseAccount {
     error KeyMismatch(address inCallData, address signer);
     error AmountZero();
     error OpsCapReached(address key);
+    error GasCostAboveCap(uint256 gas, uint256 maxFeePerGas, uint256 maxCostPerOp);
+    error PaymasterNotAllowed();
     error InvalidPolicy(string why);
     error ZeroAddress();
 
@@ -176,11 +179,38 @@ contract AllowanceAccount is BaseAccount {
         if (status == SessionPolicy.STATUS_NONE) revert KeyUnknown(key);
         if (status == SessionPolicy.STATUS_REVOKED) revert KeyIsRevoked(key);
         if (amount == 0) revert AmountZero();
+        _requireGasWithinCap(userOp, s.maxCostPerOp);
 
         uint48 validAfter = s.validAfter;
         uint48 locked = SessionPolicy.lockedUntil(s.opsCount, s.maxOpsPerHour, s.opsHourIndex);
         if (locked > validAfter) validAfter = locked;
         return _packValidationData(false, s.validUntil, validAfter);
+    }
+
+    /// @dev The agent key signs the gas fields itself, and whoever calls handleOps
+    /// keeps the fee. Without a cap the key could price one operation at the
+    /// whole deposit. The EntryPoint reserves
+    /// (verificationGasLimit + callGasLimit + preVerificationGas) * maxFeePerGas
+    /// and never charges more than that, so the cap goes on this product.
+    /// maxPriorityFeePerGas needs no check: the price paid is never above maxFeePerGas.
+    /// With a paymaster the two paymaster limits would join the sum; a key
+    /// has no use for one, so it is refused outright.
+    /// Calldata only: no GASPRICE, no BASEFEE, no TIMESTAMP.
+    /// These are reverts, not SIG_VALIDATION_FAILED: the signature is fine,
+    /// and ERC-4337 keeps that return value for a signature mismatch.
+    function _requireGasWithinCap(PackedUserOperation calldata userOp, uint256 maxCostPerOp) private pure {
+        if (userOp.paymasterAndData.length != 0) revert PaymasterNotAllowed();
+
+        uint256 limits = uint256(userOp.accountGasLimits);
+        uint256 preVerificationGas = userOp.preVerificationGas;
+        uint256 maxFeePerGas = uint128(uint256(userOp.gasFees));
+        // Both halves of accountGasLimits are below 2^128, so the sum cannot overflow.
+        uint256 gas = preVerificationGas > type(uint128).max
+            ? type(uint256).max
+            : (limits >> 128) + uint128(limits) + preVerificationGas;
+        if (SessionPolicy.costAbove(gas, maxFeePerGas, maxCostPerOp)) {
+            revert GasCostAboveCap(gas, maxFeePerGas, maxCostPerOp);
+        }
     }
 
     function _requireFromEntryPoint() internal view override {
@@ -257,6 +287,8 @@ contract AllowanceAccount is BaseAccount {
     /// A key that is still active must be revoked first.
     /// @param maxOpsPerHour cap of pay() calls per calendar hour, all outcomes
     /// counted. Zero is refused; type(uint32).max is as good as no cap.
+    /// @param maxCostPerOp most wei of the gas deposit one operation of the key
+    /// may reserve: its gas limits times its maxFeePerGas. Zero is refused.
     function grantKey(
         address key,
         uint128 maxSingle,
@@ -265,6 +297,7 @@ contract AllowanceAccount is BaseAccount {
         uint48 validAfter,
         uint48 validUntil,
         uint32 maxOpsPerHour,
+        uint128 maxCostPerOp,
         address[] calldata recipients
     ) external onlyOwner {
         if (key == address(0)) revert ZeroAddress();
@@ -274,11 +307,18 @@ contract AllowanceAccount is BaseAccount {
         if (s.status == SessionPolicy.STATUS_ACTIVE) revert InvalidPolicy("key is active, revoke it first");
 
         string memory why = SessionPolicy.policyError(
-            maxSingle, maxDaily, window, validAfter, validUntil, maxOpsPerHour, recipients.length, block.timestamp
+            maxSingle,
+            maxDaily,
+            window,
+            validAfter,
+            validUntil,
+            maxOpsPerHour,
+            maxCostPerOp,
+            recipients.length,
+            block.timestamp
         );
         if (bytes(why).length != 0) revert InvalidPolicy(why);
 
-        uint32 epoch = s.epoch + 1;
         _sessions[key] = SessionPolicy.Session({
             maxSingle: maxSingle,
             maxDaily: maxDaily,
@@ -288,15 +328,14 @@ contract AllowanceAccount is BaseAccount {
             opsCount: 0,
             validAfter: validAfter,
             validUntil: validUntil,
-            epoch: epoch,
+            epoch: s.epoch + 1,
             status: SessionPolicy.STATUS_ACTIVE,
             maxOpsPerHour: maxOpsPerHour,
-            opsHourIndex: 0
+            opsHourIndex: 0,
+            maxCostPerOp: maxCostPerOp
         });
 
-        _setRecipients(key, epoch, recipients);
-
-        emit KeyGranted(key, maxSingle, maxDaily, window, validAfter, validUntil, recipients, epoch, maxOpsPerHour);
+        _setRecipients(key, recipients);
     }
 
     function revokeKey(address key) external onlyOwner {
@@ -353,16 +392,30 @@ contract AllowanceAccount is BaseAccount {
 
     // ------------------------------------------------------------- internal
 
-    /// Fresh allow list of a new grant. Split out of grantKey to keep its stack shallow.
-    function _setRecipients(address key, uint32 epoch, address[] calldata recipients) private {
+    /// Fresh allow list of a new grant, then the event with the stored policy.
+    /// Split out of grantKey to keep its stack shallow.
+    function _setRecipients(address key, address[] calldata recipients) private {
+        SessionPolicy.Session memory m = _sessions[key];
         delete _recipients[key];
         for (uint256 i = 0; i < recipients.length; i++) {
             address to = recipients[i];
             if (to == address(0)) revert ZeroAddress();
-            if (_allowed[key][epoch][to]) revert InvalidPolicy("duplicate recipient");
-            _allowed[key][epoch][to] = true;
+            if (_allowed[key][m.epoch][to]) revert InvalidPolicy("duplicate recipient");
+            _allowed[key][m.epoch][to] = true;
             _recipients[key].push(to);
         }
+        emit KeyGranted(
+            key,
+            m.maxSingle,
+            m.maxDaily,
+            m.window,
+            m.validAfter,
+            m.validUntil,
+            recipients,
+            m.epoch,
+            m.maxOpsPerHour,
+            m.maxCostPerOp
+        );
     }
 
     function _activeEpoch(address key) private view returns (uint32) {

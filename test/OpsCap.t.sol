@@ -256,7 +256,7 @@ contract OpsCapTest is AllowanceBase {
     function test_GrantKeyRejectsZeroOpsCap() public {
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "maxOpsPerHour is zero"));
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, 0, _threeRecipients());
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, 0, MAX_COST, _threeRecipients());
     }
 
     /// The largest cap behaves as no cap at all.
