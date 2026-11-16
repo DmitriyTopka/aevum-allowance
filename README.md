@@ -1,3 +1,102 @@
+# Allowance
+
+An ERC-4337 v0.7 smart account for an AI agent that pays in tUSD8. The owner
+grants an agent key a spending policy, and the key can call one function only:
+`pay(key, to, amount, ref)`. A payment the policy refuses is not a revert. It
+lands on chain as a `PaymentDenied` event, so every refusal has a transaction hash.
+
+## Aevum testnet deployment (16.11.2026)
+
+Chain 44005, RPC `https://rpc-test.qday.info`, bundler `https://bundler.qday.info`,
+EntryPoint v0.7 `0x0000000071727De22E5E9d8BAf0edAc6f37da032`,
+tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483` (6 decimals).
+
+| What | Address |
+| --- | --- |
+| AllowanceFactory | [`0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234`](https://explorer-test.qday.info/address/0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234) |
+| AllowanceAccount (owner `0xBDfd16b135A9112A528Db2A301CeF82C8Da7D648`, salt 0) | [`0x16553B26Be191119014E7cA310f9551701eD1cF5`](https://explorer-test.qday.info/address/0x16553B26Be191119014E7cA310f9551701eD1cF5) |
+| Demo agent key | `0xA66750EA13Ebd20dD03ED31736125Bd249FB62af` |
+
+Policy of the demo key: 0.05 tUSD8 per payment, 0.25 tUSD8 per window of 3600 s,
+30 operations per hour, `maxCostPerOp` 0.0007 tQDAY, valid until 1797416961
+(30 days), recipients `0xBDfd16b135A9112A528Db2A301CeF82C8Da7D648` and
+`0x6221a329003378e65FB475213d1E5F2a1109e211`.
+
+Gas for agent operations comes from the account's deposit in the EntryPoint
+(0.3 tQDAY put there with `addDeposit`), not from the account balance. The
+deposit is what `maxCostPerOp` and the hourly cap bound.
+
+### Transactions
+
+Setup, plain transactions of the owner:
+
+| Step | Gas used | Transaction |
+| --- | --- | --- |
+| Deploy AllowanceFactory | 4,350,167 | [0xc7b83e7c...00f8c](https://explorer-test.qday.info/tx/0xc7b83e7c3583e043b50309545c4360cd029d6ccd3b376ff7a28020244ea00f8c) |
+| `createAccount(owner, 0)` | 3,859,630 | [0x23ee31a0...9e83c](https://explorer-test.qday.info/tx/0x23ee31a0e9ecfb7aef341f49e75605d5873e3c4663896bbd51c63dc804f9e83c) |
+| `addDeposit` 0.3 tQDAY | 54,976 | [0xabe0f54b...dce48](https://explorer-test.qday.info/tx/0xabe0f54bcafa5073d16413633cc0cabeaa4187361891599c285e4b4cee3dce48) |
+| Send 0.1 tUSD8 to the account | 62,383 | [0x56291a38...18dd3](https://explorer-test.qday.info/tx/0x56291a380aa09dc1595b86c6c90c52de96ee6afcc2a8a79df76b834e5a718dd3) |
+| `grantKey` for the demo agent | 239,442 | [0xf25b1fcf...537ab](https://explorer-test.qday.info/tx/0xf25b1fcfa418dd5ff0b7f66086240072a4c60d9d7412b97589bb3b6c674537ab) |
+
+Agent operations, signed by the agent key and sent with `scripts/agent_pay.py`
+through the public bundler:
+
+| Run | Outcome | actualGasUsed | actualGasCost, tQDAY | Receipt after | Transaction |
+| --- | --- | --- | --- | --- | --- |
+| a. 0.01 tUSD8 to the owner | `PaymentMade` | 152,252 | 0.0001827024 | 3.6 s | [0x7bb2e93c...1b384](https://explorer-test.qday.info/tx/0x7bb2e93c8881ce9b702dccb8f037bc08ac3147e94e31586521ed90d5e321b384) |
+| b. 0.01 tUSD8 to `0x...dEaD`, not on the list | `PaymentDenied`, code 2 | 106,822 | 0.0001281864 | 2.4 s | [0x3175435b...18196](https://explorer-test.qday.info/tx/0x3175435b5044bd10df56fffe82576e801099608828263c25af21407371e18196) |
+| c. 0.06 tUSD8 to the owner, above `maxSingle` | `PaymentDenied`, code 3 | 106,854 | 0.0001282248 | 3.5 s | [0x0059bb05...d3c82](https://explorer-test.qday.info/tx/0x0059bb0592386a51ea8142126c9557f309642c3c09f6ece1ea2d325a576d3c82) |
+| d. 275k gas at 3 gwei, above `maxCostPerOp` | refused by the bundler, nothing on chain | 0 | 0 | | none |
+
+userOpHash of the runs: a `0xe13d53cb00fe60fbd8b5b133a06e698f9465b4f1f7f8fcb39dc194ad3da0f71b`,
+b `0x74b65b703a7155a2a0b013ee253ef36de04f66d6028dcec1d59b89c365609c62`,
+c `0x312edbe9bc89fdca1ec16668597aab215dac6f8d88a2bbf93f2b27b5198fd1e0`,
+d `0x805f7fc5593aa33b839834db3700fef6e894e954e22e184d6b43599a3003f03f` (never mined).
+
+The bundler's answer to run d, word for word:
+
+```
+{"code": -32500, "message": "validation reverted: [reason]: AA23 reverted", "data": {"reason": "AA23 reverted", "innerReason": null, "revertData": "0x55d6a369000000000000000000000000000000000000000000000000000000000004323800000000000000000000000000000000000000000000000000000000b2d05e0000000000000000000000000000000000000000000000000000027ca57357c000"}}
+```
+
+`0x55d6a369` is `GasCostAboveCap(uint256 gas, uint256 maxFeePerGas, uint256 maxCostPerOp)`
+with gas 275000, maxFeePerGas 3000000000 and the cap 700000000000000. After
+the four runs the session shows `opsCount` 3 and `spentInWindow` 10000: the
+refused operation was not counted and the deposit paid nothing for it.
+
+### Gas against the estimate
+
+The notes for step 1.7 estimated 230k gas for the worst honest `pay`. The first
+real one took 152,252, which is 34% lower. Run a was the first operation of the
+key in its hour, so it already carries the fresh nonce slot and the first write
+of the hour counter. The one thing it lacks from the worst case is a recipient
+with a zero token balance, about 17k more. That puts the worst honest `pay` near
+170k.
+
+With the same 1.5 margin and 2 gwei this gives 170k x 1.5 x 2 gwei = 0.00051 tQDAY.
+Recommended `maxCostPerOp` is 0.00055 tQDAY: it is exactly what the fixed limits
+of `agent_pay.py` reserve at 2 gwei (130k + 90k + 55k = 275k gas), and it lowers
+the most a key can burn in an hour from 0.021 to 0.0165 tQDAY. The deployed demo
+key still has 0.0007; changing it means `revokeKey` and a new `grantKey`.
+
+The price is worth a note too. The network base fee is 7 wei, yet the bundler
+asks for a priority fee of about 1.2 gwei, and the EntryPoint charged the deposit
+1.2 gwei per gas in all three runs. One successful `pay` costs the deposit
+about 0.00018 tQDAY.
+
+### Run it
+
+```shell
+# deploy the factory and the account, fund it (owner key stays in a file outside the repo)
+OWNER_ADDRESS=0x... forge script script/DeployAllowance.s.sol --rpc-url aevum --broadcast --private-key "$(cat ~/.aevum_keys/owner.key)"
+
+# grant the agent key
+ACCOUNT_ADDRESS=0x... AGENT_ADDRESS=0x... OWNER_ADDRESS=0x... forge script script/GrantDemoKey.s.sol --rpc-url aevum --broadcast --private-key "$(cat ~/.aevum_keys/owner.key)"
+
+# one payment by the agent
+python3 scripts/agent_pay.py --to 0xBDfd16b135A9112A528Db2A301CeF82C8Da7D648 --amount 0.01
+```
+
 ## Foundry
 
 **Foundry is a blazing fast, portable and modular toolkit for Ethereum application development written in Rust.**
