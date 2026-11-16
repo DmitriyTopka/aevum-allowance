@@ -21,6 +21,7 @@ abstract contract AllowanceBase is Test {
 
     uint128 internal constant MAX_SINGLE = 500_000; // 0.5
     uint128 internal constant MAX_DAILY = 1_000_000; // 1.0
+    uint32 internal constant MAX_OPS = 30; // pay() calls per hour, the arena value
 
     EntryPoint internal entryPoint;
     MockFiatToken internal token;
@@ -76,8 +77,20 @@ abstract contract AllowanceBase is Test {
     function _grant(address key, uint128 maxSingle, uint128 maxDaily, uint32 window, uint48 validAfter, uint48 until)
         internal
     {
+        _grantOps(key, maxSingle, maxDaily, window, validAfter, until, MAX_OPS);
+    }
+
+    function _grantOps(
+        address key,
+        uint128 maxSingle,
+        uint128 maxDaily,
+        uint32 window,
+        uint48 validAfter,
+        uint48 until,
+        uint32 maxOps
+    ) internal {
         vm.prank(owner);
-        account.grantKey(key, maxSingle, maxDaily, window, validAfter, until, _threeRecipients());
+        account.grantKey(key, maxSingle, maxDaily, window, validAfter, until, maxOps, _threeRecipients());
     }
 
     function _payCall(address key, address to, uint256 amount) internal pure returns (bytes memory) {
@@ -133,6 +146,10 @@ abstract contract AllowanceBase is Test {
         bytes32 hash = entryPoint.getUserOpHash(op);
         vm.prank(address(entryPoint));
         return account.validateUserOp(op, hash, 0);
+    }
+
+    function _ops(address key) internal view returns (uint256) {
+        return account.getSession(key).opsCount;
     }
 
     function _spent(address key) internal view returns (uint256) {

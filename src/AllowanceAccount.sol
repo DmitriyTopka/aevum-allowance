@@ -38,7 +38,8 @@ contract AllowanceAccount is BaseAccount {
         uint48 validAfter,
         uint48 validUntil,
         address[] recipients,
-        uint32 epoch
+        uint32 epoch,
+        uint32 maxOpsPerHour
     );
     event KeyRevoked(address indexed key, uint32 epoch);
     event RecipientAdded(address indexed key, address indexed to);
@@ -62,6 +63,7 @@ contract AllowanceAccount is BaseAccount {
     error KeyIsRevoked(address key);
     error KeyMismatch(address inCallData, address signer);
     error AmountZero();
+    error OpsCapReached(address key);
     error InvalidPolicy(string why);
     error ZeroAddress();
 
@@ -117,12 +119,13 @@ contract AllowanceAccount is BaseAccount {
 
     /// @notice Dry run of pay() for the agent service. Reads the clock, eth_call only.
     /// @return code 0 will pay, 1 to 3 will be denied with an event,
-    /// 5 key is not active, 6 key is expired or not yet valid, 7 amount is zero.
+    /// 4 the hourly cap of pay() calls is used up, 5 key is not active, 6 key is expired or not yet valid, 7 amount is zero.
     function check(address key, address to, uint256 amount) external view returns (uint8 code) {
         SessionPolicy.Session memory s = _sessions[key];
         if (s.status != SessionPolicy.STATUS_ACTIVE) return SessionPolicy.KEY_NOT_ACTIVE;
         if (block.timestamp < s.validAfter || block.timestamp > s.validUntil) return SessionPolicy.KEY_OUT_OF_TIME;
         if (amount == 0) return SessionPolicy.AMOUNT_ZERO;
+        if (s.opsAt(block.timestamp) >= s.maxOpsPerHour) return SessionPolicy.OPS_CAP;
         return s.evaluate(_allowed[key][s.epoch][to], amount, block.timestamp);
     }
 
@@ -134,6 +137,8 @@ contract AllowanceAccount is BaseAccount {
 
     /// @dev Reads only calldata and own storage. No TIMESTAMP here: the time
     /// bounds travel in validationData and the EntryPoint compares them.
+    /// The hourly cap works the same way: when the counter that pay() keeps is
+    /// full, validAfter moves to the start of the next hour.
     function _validateSignature(PackedUserOperation calldata userOp, bytes32 userOpHash)
         internal
         view
@@ -172,7 +177,10 @@ contract AllowanceAccount is BaseAccount {
         if (status == SessionPolicy.STATUS_REVOKED) revert KeyIsRevoked(key);
         if (amount == 0) revert AmountZero();
 
-        return _packValidationData(false, s.validUntil, s.validAfter);
+        uint48 validAfter = s.validAfter;
+        uint48 locked = SessionPolicy.lockedUntil(s.opsCount, s.maxOpsPerHour, s.opsHourIndex);
+        if (locked > validAfter) validAfter = locked;
+        return _packValidationData(false, s.validUntil, validAfter);
     }
 
     function _requireFromEntryPoint() internal view override {
@@ -192,6 +200,15 @@ contract AllowanceAccount is BaseAccount {
         if (s.status == SessionPolicy.STATUS_NONE) revert KeyUnknown(key);
         if (s.status == SessionPolicy.STATUS_REVOKED) revert KeyIsRevoked(key);
         if (amount == 0) revert AmountZero();
+
+        // Every call counts against the hourly cap, whatever its outcome.
+        // Validation keeps a key at its cap out, but it reads the counter before
+        // any execution of the same bundle, so the cap is enforced here as well.
+        uint64 hour = SessionPolicy.hourIndexAt(block.timestamp);
+        uint32 ops = s.opsHourIndex == hour ? s.opsCount : 0;
+        if (ops >= s.maxOpsPerHour) revert OpsCapReached(key);
+        s.opsCount = ops + 1;
+        if (s.opsHourIndex != hour) s.opsHourIndex = hour;
 
         SessionPolicy.Session memory m = s;
         uint8 code = m.evaluate(_allowed[key][m.epoch][to], amount, block.timestamp);
@@ -238,6 +255,8 @@ contract AllowanceAccount is BaseAccount {
 
     /// @notice Give an agent key the right to pay inside the limits.
     /// A key that is still active must be revoked first.
+    /// @param maxOpsPerHour cap of pay() calls per calendar hour, all outcomes
+    /// counted. Zero is refused; type(uint32).max is as good as no cap.
     function grantKey(
         address key,
         uint128 maxSingle,
@@ -245,6 +264,7 @@ contract AllowanceAccount is BaseAccount {
         uint32 window,
         uint48 validAfter,
         uint48 validUntil,
+        uint32 maxOpsPerHour,
         address[] calldata recipients
     ) external onlyOwner {
         if (key == address(0)) revert ZeroAddress();
@@ -254,7 +274,7 @@ contract AllowanceAccount is BaseAccount {
         if (s.status == SessionPolicy.STATUS_ACTIVE) revert InvalidPolicy("key is active, revoke it first");
 
         string memory why = SessionPolicy.policyError(
-            maxSingle, maxDaily, window, validAfter, validUntil, recipients.length, block.timestamp
+            maxSingle, maxDaily, window, validAfter, validUntil, maxOpsPerHour, recipients.length, block.timestamp
         );
         if (bytes(why).length != 0) revert InvalidPolicy(why);
 
@@ -265,22 +285,18 @@ contract AllowanceAccount is BaseAccount {
             spentInWindow: 0,
             windowIndex: 0,
             window: window,
+            opsCount: 0,
             validAfter: validAfter,
             validUntil: validUntil,
             epoch: epoch,
-            status: SessionPolicy.STATUS_ACTIVE
+            status: SessionPolicy.STATUS_ACTIVE,
+            maxOpsPerHour: maxOpsPerHour,
+            opsHourIndex: 0
         });
 
-        delete _recipients[key];
-        for (uint256 i = 0; i < recipients.length; i++) {
-            address to = recipients[i];
-            if (to == address(0)) revert ZeroAddress();
-            if (_allowed[key][epoch][to]) revert InvalidPolicy("duplicate recipient");
-            _allowed[key][epoch][to] = true;
-            _recipients[key].push(to);
-        }
+        _setRecipients(key, epoch, recipients);
 
-        emit KeyGranted(key, maxSingle, maxDaily, window, validAfter, validUntil, recipients, epoch);
+        emit KeyGranted(key, maxSingle, maxDaily, window, validAfter, validUntil, recipients, epoch, maxOpsPerHour);
     }
 
     function revokeKey(address key) external onlyOwner {
@@ -336,6 +352,18 @@ contract AllowanceAccount is BaseAccount {
     }
 
     // ------------------------------------------------------------- internal
+
+    /// Fresh allow list of a new grant. Split out of grantKey to keep its stack shallow.
+    function _setRecipients(address key, uint32 epoch, address[] calldata recipients) private {
+        delete _recipients[key];
+        for (uint256 i = 0; i < recipients.length; i++) {
+            address to = recipients[i];
+            if (to == address(0)) revert ZeroAddress();
+            if (_allowed[key][epoch][to]) revert InvalidPolicy("duplicate recipient");
+            _allowed[key][epoch][to] = true;
+            _recipients[key].push(to);
+        }
+    }
 
     function _activeEpoch(address key) private view returns (uint32) {
         SessionPolicy.Session storage s = _sessions[key];

@@ -82,11 +82,15 @@ contract AllowanceHandler is AllowanceBase {
         startBalance = token.balanceOf(address(account));
         clock = block.timestamp;
 
-        // Mirror of the grant made in AllowanceBase.setUp.
-        policy[agent] = Policy(SessionPolicy.STATUS_ACTIVE, 1, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil);
+        // The grant of AllowanceBase.setUp, made again without an hourly cap:
+        // the model does not count calls per hour.
+        vm.prank(owner);
+        account.revokeKey(agent);
+        _grantOps(agent, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil, type(uint32).max);
+        policy[agent] = Policy(SessionPolicy.STATUS_ACTIVE, 2, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil);
         address[] memory first = _threeRecipients();
         for (uint256 i = 0; i < first.length; i++) {
-            listed[agent][1][first[i]] = true;
+            listed[agent][2][first[i]] = true;
             everListed[first[i]] = true;
         }
         for (uint256 i = 0; i < pool.length; i++) {
@@ -337,8 +341,12 @@ contract AllowanceHandler is AllowanceBase {
         bool expected = policy[key].status != SessionPolicy.STATUS_ACTIVE;
 
         vm.prank(owner);
-        try account.grantKey(key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, list) {
-            if (!expected) modelDrift++;
+        try account.grantKey(
+            key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, type(uint32).max, list
+        ) {
+            if (!expected) {
+                modelDrift++;
+            }
             p.status = SessionPolicy.STATUS_ACTIVE;
             p.epoch = policy[key].epoch + 1;
             policy[key] = p;

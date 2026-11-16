@@ -79,7 +79,7 @@ contract FactoryAndOwnerTest is AllowanceBase {
     function test_GrantKeyEmitsAndStores() public {
         vm.expectEmit(true, true, true, true, address(account));
         emit AllowanceAccount.KeyGranted(
-            agentB, 100_000, 300_000, 3600, uint48(T0 + 10), validUntil, _threeRecipients(), 1
+            agentB, 100_000, 300_000, 3600, uint48(T0 + 10), validUntil, _threeRecipients(), 1, MAX_OPS
         );
         _grant(agentB, 100_000, 300_000, 3600, uint48(T0 + 10), validUntil);
 
@@ -103,40 +103,40 @@ contract FactoryAndOwnerTest is AllowanceBase {
         vm.startPrank(owner);
 
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "maxSingle above maxDaily"));
-        account.grantKey(agentB, 2, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agentB, 2, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
 
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "maxSingle is zero"));
-        account.grantKey(agentB, 0, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agentB, 0, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
 
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "no recipients"));
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, new address[](0));
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, new address[](0));
 
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "validUntil is in the past"));
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, uint48(T0), list);
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, uint48(T0), MAX_OPS, list);
 
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "window shorter than one hour"));
-        account.grantKey(agentB, 1, 1, 3599, 0, validUntil, list);
+        account.grantKey(agentB, 1, 1, 3599, 0, validUntil, MAX_OPS, list);
 
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "key is the owner"));
-        account.grantKey(owner, 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(owner, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
 
         vm.expectRevert(
             abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "validAfter not before validUntil")
         );
-        account.grantKey(agentB, 1, 1, uint32(DAY), validUntil, validUntil, list);
+        account.grantKey(agentB, 1, 1, uint32(DAY), validUntil, validUntil, MAX_OPS, list);
 
         vm.expectRevert(AllowanceAccount.ZeroAddress.selector);
-        account.grantKey(address(0), 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(address(0), 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
 
         // An active key cannot be overwritten, it has to be revoked first.
         vm.expectRevert(
             abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "key is active, revoke it first")
         );
-        account.grantKey(agent, 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agent, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
 
         list[2] = payeeA;
         vm.expectRevert(abi.encodeWithSelector(AllowanceAccount.InvalidPolicy.selector, "duplicate recipient"));
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
         vm.stopPrank();
     }
 
@@ -145,7 +145,7 @@ contract FactoryAndOwnerTest is AllowanceBase {
         address[] memory list = _threeRecipients();
         vm.prank(stranger);
         vm.expectRevert(AllowanceAccount.NotOwner.selector);
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
     }
 
     // T25
@@ -191,10 +191,10 @@ contract FactoryAndOwnerTest is AllowanceBase {
         address[] memory list = _threeRecipients();
         vm.prank(owner);
         vm.expectRevert(AllowanceAccount.NotOwner.selector);
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
 
         vm.prank(next);
-        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, list);
+        account.grantKey(agentB, 1, 1, uint32(DAY), 0, validUntil, MAX_OPS, list);
     }
 
     function test_DepositAndWithdraw() public {
