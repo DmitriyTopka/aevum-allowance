@@ -36,8 +36,7 @@ contract FactoryAndOwnerTest is AllowanceBase {
     // T03, through the real EntryPoint
     function test_OwnerUserOpExecute() public {
         bytes memory call_ = abi.encodeCall(
-            AllowanceAccount.execute,
-            (address(token), 0, abi.encodeCall(MockFiatToken.transfer, (notListed, 2 * UNIT)))
+            AllowanceAccount.execute, (address(token), 0, abi.encodeCall(MockFiatToken.transfer, (notListed, 2 * UNIT)))
         );
         assertEq(_validate(_signedOp(call_, ownerPk)), 0);
 
