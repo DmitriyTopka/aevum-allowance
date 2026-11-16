@@ -3,6 +3,7 @@ pragma solidity ^0.8.23;
 
 import {Test, console} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {IEntryPoint} from "account-abstraction/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "account-abstraction/interfaces/PackedUserOperation.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AllowanceBase} from "./AllowanceBase.t.sol";
@@ -15,9 +16,10 @@ import {SessionPolicy} from "../src/SessionPolicy.sol";
 /// account storage, so a wrong counter in the contract cannot hide itself.
 ///
 /// Every payment goes through handleOps of the real EntryPoint. Whether money
-/// moved is measured by token balances, not by events. How many pay() calls
-/// ran to the end is measured by the Payment* events in the logs: a call that
-/// reverts leaves none.
+/// moved is measured by token balances, not by events. How many operations
+/// landed, and so were paid for by the deposit, is measured by the
+/// UserOperationEvent logs of the EntryPoint. How many pay() calls ran to the
+/// end is measured by the Payment* events: a call that reverts leaves none.
 contract AllowanceHandler is AllowanceBase {
     // Outcome of one payment attempt as the model predicts it.
     uint8 internal constant PAID = 0;
@@ -28,15 +30,20 @@ contract AllowanceHandler is AllowanceBase {
     uint8 internal constant GAS_OVER_CAP = 5; // gas limits times maxFeePerGas above maxCostPerOp
     uint8 internal constant NOT_YET_VALID = 6;
     uint8 internal constant EXPIRED = 7;
-    uint8 internal constant OPS_CAP = 8; // hour is full, the EntryPoint answers AA22
+    uint8 internal constant OPS_CAP = 8; // hour is full, validation reverts OpsCapReached
     uint8 internal constant NOT_LISTED = 9;
     uint8 internal constant OVER_SINGLE = 10;
     uint8 internal constant OVER_WINDOW = 11;
     uint8 internal constant TOKEN_PAUSED = 12;
-    // Passed validation next to others in one bundle, the hour filled up
-    // before its turn, pay() reverted.
+    // A bundle that would take the key past its cap: validation of the first
+    // operation too many reverts the whole handleOps, nobody pays.
     uint8 internal constant CAP_IN_BUNDLE = 13;
-    uint8 internal constant OUTCOMES = 14;
+    // The nonce names an hour that is not the hour of the block, AA22.
+    uint8 internal constant WRONG_HOUR = 14;
+    // callGasLimit too small for pay(): the operation lands and is paid for,
+    // pay() runs out of gas. Counted all the same.
+    uint8 internal constant HUNGRY = 15;
+    uint8 internal constant OUTCOMES = 16;
 
     // Gas fields of the operations of _op(): 650 000 gas at 1 gwei.
     uint256 internal constant BASE_LIMIT = 300_000;
@@ -64,8 +71,10 @@ contract AllowanceHandler is AllowanceBase {
     mapping(address key => Policy) internal policy;
     mapping(address key => mapping(uint32 epoch => mapping(address to => bool))) internal listed;
     mapping(address key => mapping(uint32 epoch => mapping(uint256 index => uint256))) internal spent;
-    // pay() calls that ran to the end, per calendar hour, counted from the logs.
+    // Operations that landed, per calendar hour, counted from the logs of the EntryPoint.
     mapping(address key => mapping(uint32 epoch => mapping(uint256 hour => uint256))) internal ops;
+    // Wei the deposit lost to the operations of a key, per calendar hour.
+    mapping(address key => mapping(uint32 epoch => mapping(uint256 hour => uint256))) internal gasInHour;
     mapping(address to => bool) public everListed;
     address[] internal seen;
     mapping(address => bool) internal isSeen;
@@ -79,13 +88,22 @@ contract AllowanceHandler is AllowanceBase {
     // else signs the base values.
     uint256 internal preVerificationNow = BASE_PRE_VERIFICATION;
     uint256 internal feeNow = 1 gwei;
+    uint256 internal callGasNow = BASE_LIMIT; // payHungry starves it
+    int256 internal hourShift; // payWrongHour moves the hour in the nonce
     uint256 internal depositMark; // deposit right before the attempt under way
 
     // Broken rules. All of them must stay zero.
     uint256 public overWindow; // a window took more than maxDaily
     uint256 public offList; // money went to an address outside the list
     uint256 public afterRevoke; // a revoked or never granted key paid
-    uint256 public overOps; // an hour saw more pay() calls of one key than maxOpsPerHour
+    uint256 public overOps; // an hour saw more operations of one key than maxOpsPerHour
+    uint256 public overHourGas; // an hour took more than maxOpsPerHour * maxCostPerOp from the deposit for one key
+    uint256 public fullHours; // times a key reached its cap, so the bound above was really tested
+    // The hour of one key that came closest to its bound: loss, bound, and
+    // the loss in hundredths of a percent of the bound.
+    uint256 public worstHourGas;
+    uint256 public worstHourBound;
+    uint256 public worstHourShare;
     uint256 public overSingle; // one payment above maxSingle
     uint256 public overCost; // an operation took more than maxCostPerOp from the deposit, or a refused one took anything
     uint256 public outOfTime; // paid before validAfter or after validUntil
@@ -125,7 +143,7 @@ contract AllowanceHandler is AllowanceBase {
     modifier step(bytes32 name) {
         vm.warp(clock);
         calls[name]++;
-        if (account.getDeposit() < 0.05 ether) {
+        if (account.getDeposit() < 0.2 ether) {
             vm.deal(address(this), 1 ether);
             account.addDeposit{value: 1 ether}();
         }
@@ -204,16 +222,16 @@ contract AllowanceHandler is AllowanceBase {
         feeNow = 1 gwei;
     }
 
-    /// Several operations of one key in a single handleOps call. The EntryPoint
-    /// validates all of them before it executes the first, so validation cannot
-    /// stop the ones that come after the hour is full. pay() has to.
+    /// Several operations of one key in a single handleOps call, each on a
+    /// lane of its own. The EntryPoint validates all of them before it executes
+    /// the first, and validation counts as it goes: a bundle that fits the
+    /// hour lands whole, a bundle that does not is refused whole and free.
     function payBundle(uint256 keySeed, uint256 toSeed, uint256 amountSeed) external step("payBundle") {
         uint256 k = keySeed % 3;
         address key = keys[k];
         (uint256 single,,) = _room(key);
         address to = _target(key, toSeed);
-        // One refusal in validation reverts the whole bundle, so only a key that
-        // passes validation gets a bundle. Any other key makes a plain attempt.
+        // A key that validation refuses anyway makes a plain attempt.
         if (_predict(key, key, to, 1) < NOT_LISTED) {
             _attempt(key, pks[k], to, bound(amountSeed, 1, single));
             return;
@@ -221,41 +239,50 @@ contract AllowanceHandler is AllowanceBase {
 
         Policy memory p = policy[key];
         uint256 n = 2 + amountSeed % 4;
+        // One time in three exactly one operation more than the hour has left.
+        uint256 left = p.maxOps - ops[key][p.epoch][clock / 3600];
+        if ((amountSeed >> 16) % 3 == 0 && left < 8) n = left + 1;
+        bool fits = n <= left;
         PackedUserOperation[] memory bundle = new PackedUserOperation[](n);
         uint256 expectedPaid;
-        uint256 expectedRan;
         for (uint256 i = 0; i < n; i++) {
             uint256 r = uint256(keccak256(abi.encode(amountSeed, i)));
             uint256 amount = r % 4 == 0 ? single + 1 : bound(r, 1, single);
-            bundle[i] = _sign(_opNow(_payCall(key, to, amount), uint192(uint160(key)) + uint192(i)), pks[k]);
+            bundle[i] = _sign(_opNow(_payCall(key, to, amount), uint128(uint160(key)) + uint128(i)), pks[k]);
+            if (!fits) continue;
 
-            uint8 expected = _predictAfter(key, key, to, amount, expectedPaid, expectedRan);
-            if (expected == OPS_CAP) expected = CAP_IN_BUNDLE;
+            uint8 expected = _predictAfter(key, key, to, amount, expectedPaid, i);
             outcomes[expected]++;
-            if (expected == CAP_IN_BUNDLE) continue;
-            expectedRan++;
             if (expected == PAID) expectedPaid += amount;
         }
+        if (!fits) outcomes[CAP_IN_BUNDLE]++;
+        _runBundle(key, to, bundle, fits, expectedPaid);
+    }
 
+    function _runBundle(address key, address to, PackedUserOperation[] memory bundle, bool fits, uint256 expectedPaid)
+        internal
+    {
+        Policy memory p = policy[key];
         uint256 toBefore = token.balanceOf(to);
         uint256 accountBefore = token.balanceOf(address(account));
         depositMark = account.getDeposit();
         vm.recordLogs();
         vm.prank(bundler, bundler);
-        try entryPoint.handleOps(bundle, bundler) {}
-        catch {
-            modelDrift++;
+        try entryPoint.handleOps(bundle, bundler) {
+            if (!fits) modelDrift++;
+        } catch {
+            if (fits) modelDrift++;
         }
-        uint256 ran = _countRan(key);
+        (uint256 ran, uint256 landed) = _countLogs(key);
         uint256 got = token.balanceOf(to) - toBefore;
-        // Every operation of the bundle passed validation, each may take its cap.
-        _bookGas(n * uint256(p.maxCost));
+        // Every operation that landed may take its cap, a refused bundle nothing.
+        _bookGas(key, landed * uint256(p.maxCost));
 
         if (accountBefore - token.balanceOf(address(account)) != got) leaked++;
-        if (ran != expectedRan) modelDrift++;
+        if (landed != (fits ? bundle.length : 0) || ran != landed) modelDrift++;
         if (got < expectedPaid) missed++;
         if (got > expectedPaid) modelDrift++;
-        _bookOps(key, p, ran);
+        _bookOps(key, landed);
         if (got == 0) return;
 
         paidTotal += got;
@@ -263,6 +290,64 @@ contract AllowanceHandler is AllowanceBase {
         uint256 total = spent[key][p.epoch][clock / p.window] + got;
         spent[key][p.epoch][clock / p.window] = total;
         if (total > p.maxDaily) overWindow++;
+    }
+
+    /// Operations with a callGasLimit that pay() cannot live on, several in a
+    /// row. They land, the deposit pays, pay() never gets to any counter of its
+    /// own. This was the way around the cap while execution kept the count.
+    function payHungry(uint256 keySeed, uint256 toSeed, uint256 amountSeed) external step("payHungry") {
+        uint256 k = keySeed % 3;
+        (uint256 single,,) = _room(keys[k]);
+        uint256 n = 1 + amountSeed % 6;
+        callGasNow = (amountSeed >> 8) % 2000;
+        for (uint256 i = 0; i < n; i++) {
+            _attempt(keys[k], pks[k], _target(keys[k], toSeed), bound(amountSeed, 1, single));
+        }
+        callGasNow = BASE_LIMIT;
+    }
+
+    /// Operations priced right at the gas cap of the key, one after another,
+    /// until the hour is full and a few more. This is the most a key can take
+    /// from the deposit in an hour.
+    function payDrain(uint256 keySeed, uint256 toSeed, uint256 amountSeed, uint256 gasSeed) external step("payDrain") {
+        uint256 k = keySeed % 3;
+        (uint256 single,,) = _room(keys[k]);
+        Policy memory p = policy[keys[k]];
+        feeNow = 1 gwei * (1 + gasSeed % 5);
+        uint256 room = uint256(p.maxCost) / feeNow;
+        if (room >= 2 * BASE_LIMIT) preVerificationNow = room - 2 * BASE_LIMIT;
+        else feeNow = 1 gwei;
+        // Starved or not, the reserve is the same.
+        if ((gasSeed >> 8) % 2 == 0 && room >= 2 * BASE_LIMIT) {
+            callGasNow = 1000;
+            preVerificationNow += BASE_LIMIT - 1000;
+        }
+
+        uint256 n = p.maxOps < 7 ? uint256(p.maxOps) + 2 : 8;
+        for (uint256 i = 0; i < n; i++) {
+            _attempt(keys[k], pks[k], _target(keys[k], toSeed), bound(amountSeed, 1, single));
+        }
+        preVerificationNow = BASE_PRE_VERIFICATION;
+        feeNow = 1 gwei;
+        callGasNow = BASE_LIMIT;
+    }
+
+    /// An operation that names the hour before, the hour after, or any other
+    /// hour but the present one. The EntryPoint has to refuse it by time.
+    function payWrongHour(uint256 keySeed, uint256 toSeed, uint256 amountSeed, uint256 hourSeed)
+        external
+        step("payWrongHour")
+    {
+        uint256 k = keySeed % 3;
+        (uint256 single,,) = _room(keys[k]);
+        uint256 mode = hourSeed % 5;
+        if (mode == 0) hourShift = -1;
+        else if (mode == 1) hourShift = 1;
+        else if (mode == 2) hourShift = -int256(bound(hourSeed >> 8, 2, 1000));
+        else if (mode == 3) hourShift = int256(bound(hourSeed >> 8, 2, 1000));
+        else hourShift = int256(bound(hourSeed >> 8, 1001, 10_000_000));
+        _attempt(keys[k], pks[k], _target(keys[k], toSeed), bound(amountSeed, 1, single));
+        hourShift = 0;
     }
 
     /// Agent payment to an arbitrary address with an arbitrary amount.
@@ -533,8 +618,8 @@ contract AllowanceHandler is AllowanceBase {
         return _predictAfter(key, signer, to, amount, 0, 0);
     }
 
-    /// Prediction for an operation that runs after `paidBefore` token units and
-    /// `ranBefore` pay() calls of the same key earlier in the same bundle.
+    /// Prediction for an operation that comes after `paidBefore` token units and
+    /// `ranBefore` operations of the same key earlier in the same bundle.
     function _predictAfter(
         address key,
         address signer,
@@ -548,10 +633,10 @@ contract AllowanceHandler is AllowanceBase {
         if (p.status == SessionPolicy.STATUS_NONE) return KEY_NONE;
         if (p.status == SessionPolicy.STATUS_REVOKED) return KEY_REVOKED;
         if (amount == 0) return AMOUNT_ZERO;
-        if ((2 * BASE_LIMIT + preVerificationNow) * feeNow > p.maxCost) return GAS_OVER_CAP;
+        if ((BASE_LIMIT + callGasNow + preVerificationNow) * feeNow > p.maxCost) return GAS_OVER_CAP;
+        if (hourShift == 0 && ops[key][p.epoch][clock / 3600] + ranBefore >= p.maxOps) return OPS_CAP;
         if (clock < p.validAfter) return NOT_YET_VALID;
         if (clock > p.validUntil) return EXPIRED;
-        if (ops[key][p.epoch][clock / 3600] + ranBefore >= p.maxOps) return OPS_CAP;
         if (!listed[key][p.epoch][to]) return NOT_LISTED;
         if (amount > p.maxSingle) return OVER_SINGLE;
         if (spent[key][p.epoch][clock / p.window] + paidBefore + amount > p.maxDaily) return OVER_WINDOW;
@@ -562,23 +647,17 @@ contract AllowanceHandler is AllowanceBase {
     function _attempt(address key, uint256 signerPk, address to, uint256 amount) internal {
         address signer = vm.addr(signerPk);
         uint8 expected = _predict(key, signer, to, amount);
+        // Refusals of validation revert handleOps, refusals of execution do not.
+        bool passes = expected == PAID || expected >= NOT_LISTED;
+        if (passes && hourShift != 0) {
+            expected = WRONG_HOUR;
+            passes = false;
+        } else if (passes && callGasNow < 2000) {
+            expected = HUNGRY;
+        }
         outcomes[expected]++;
 
-        uint256 toBefore = token.balanceOf(to);
-        uint256 accountBefore = token.balanceOf(address(account));
-        depositMark = account.getDeposit();
-        vm.recordLogs();
-        bool landed = _send(_sign(_opNow(_payCall(key, to, amount), uint192(uint160(signer))), signerPk));
-        uint256 ran = _countRan(key);
-        uint256 got = token.balanceOf(to) - toBefore;
-        _bookGas(landed ? policy[key].maxCost : 0);
-
-        if (accountBefore - token.balanceOf(address(account)) != got) leaked++;
-        // Refusals of validation revert handleOps, refusals of execution do not.
-        if (landed != (expected == PAID || expected >= NOT_LISTED)) modelDrift++;
-        // An operation that landed ran pay() to the end exactly once.
-        if (ran != (landed ? 1 : 0)) modelDrift++;
-        _bookOps(key, policy[key], ran);
+        uint256 got = _sendCounted(key, signerPk, to, amount, passes, expected == HUNGRY);
 
         if (got == 0) {
             if (expected == PAID) missed++;
@@ -601,39 +680,90 @@ contract AllowanceHandler is AllowanceBase {
         if (expected != PAID) modelDrift++;
     }
 
-    /// Operation of the base setup with the gas fields of the moment.
-    function _opNow(bytes memory callData, uint192 lane) internal view returns (PackedUserOperation memory op) {
-        op = _op(callData, lane);
-        _setGas(op, BASE_LIMIT, BASE_LIMIT, preVerificationNow, feeNow, feeNow);
+    /// One operation through handleOps. Compares what happened with what the
+    /// model expects: `passes` validation or not, `starved` of call gas or not.
+    /// Returns the token units that reached `to`.
+    function _sendCounted(address key, uint256 signerPk, address to, uint256 amount, bool passes, bool starved)
+        internal
+        returns (uint256 got)
+    {
+        uint256 toBefore = token.balanceOf(to);
+        uint256 accountBefore = token.balanceOf(address(account));
+        depositMark = account.getDeposit();
+        vm.recordLogs();
+        bool ok = _send(_sign(_opNow(_payCall(key, to, amount), uint128(uint160(vm.addr(signerPk)))), signerPk));
+        (uint256 ran, uint256 landed) = _countLogs(key);
+        got = token.balanceOf(to) - toBefore;
+        _bookGas(key, ok ? policy[key].maxCost : 0);
+
+        if (accountBefore - token.balanceOf(address(account)) != got) leaked++;
+        if (ok != passes) modelDrift++;
+        if (landed != (ok ? 1 : 0)) modelDrift++;
+        // An operation that landed ran pay() to the end exactly once, unless it was starved.
+        if (ran != (ok && !starved ? 1 : 0)) modelDrift++;
+        _bookOps(key, landed);
     }
 
-    /// What the deposit lost since `depositMark` against the most it may lose.
-    function _bookGas(uint256 allowed) internal {
+    /// Operation of the base setup with the gas fields of the moment.
+    function _opNow(bytes memory callData, uint128 lane) internal view returns (PackedUserOperation memory op) {
+        op = _opInHour(callData, lane, uint64(uint256(int256(clock / 3600) + hourShift)));
+        _setGas(op, BASE_LIMIT, callGasNow, preVerificationNow, feeNow, feeNow);
+    }
+
+    /// What the deposit lost since `depositMark` against the most it may lose
+    /// on this attempt, and what the key has cost in this hour against
+    /// maxOpsPerHour * maxCostPerOp. Both are read from the EntryPoint.
+    function _bookGas(address key, uint256 allowed) internal {
+        Policy memory p = policy[key];
         uint256 taken = depositMark - account.getDeposit();
         gasTaken += taken;
         if (taken > allowed) overCost++;
+        if (taken == 0) return;
+
+        uint256 total = gasInHour[key][p.epoch][clock / 3600] + taken;
+        gasInHour[key][p.epoch][clock / 3600] = total;
+        uint256 hourBound = uint256(p.maxOps) * p.maxCost;
+        if (total > hourBound) overHourGas++;
+        // The share is not computed for a cap that is as good as none.
+        if (p.maxOps <= MAX_OPS && hourBound != 0 && total * 10_000 / hourBound >= worstHourShare) {
+            worstHourShare = total * 10_000 / hourBound;
+            worstHourGas = total;
+            worstHourBound = hourBound;
+        }
     }
 
-    /// Payment events of `key` in the logs recorded since vm.recordLogs().
-    /// Every pay() that does not revert leaves exactly one of the three.
-    function _countRan(address key) internal returns (uint256 n) {
+    /// Logs recorded since vm.recordLogs(). `ran`: payment events of `key`,
+    /// every pay() that does not revert leaves exactly one of the three.
+    /// `landed`: UserOperationEvent of the EntryPoint for the account, one per
+    /// operation that passed validation and was charged.
+    function _countLogs(address key) internal returns (uint256 ran, uint256 landed) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter != address(account) || logs[i].topics.length < 2) continue;
+            if (logs[i].topics.length < 2) continue;
             bytes32 t = logs[i].topics[0];
+            if (logs[i].emitter == address(entryPoint)) {
+                if (
+                    t == IEntryPoint.UserOperationEvent.selector
+                        && logs[i].topics[2] == bytes32(uint256(uint160(address(account))))
+                ) landed++;
+                continue;
+            }
+            if (logs[i].emitter != address(account)) continue;
             if (
                 t != AllowanceAccount.PaymentMade.selector && t != AllowanceAccount.PaymentDenied.selector
                     && t != AllowanceAccount.PaymentFailed.selector
             ) continue;
-            if (logs[i].topics[1] == bytes32(uint256(uint160(key)))) n++;
+            if (logs[i].topics[1] == bytes32(uint256(uint160(key)))) ran++;
         }
     }
 
-    function _bookOps(address key, Policy memory p, uint256 ran) internal {
-        if (ran == 0) return;
-        uint256 total = ops[key][p.epoch][clock / 3600] + ran;
+    function _bookOps(address key, uint256 landed) internal {
+        if (landed == 0) return;
+        Policy memory p = policy[key];
+        uint256 total = ops[key][p.epoch][clock / 3600] + landed;
         ops[key][p.epoch][clock / 3600] = total;
         if (total > p.maxOps) overOps++;
+        if (total == p.maxOps) fullHours++;
     }
 
     /// Caps of the key and what the model says is left in its current window.
@@ -699,6 +829,10 @@ contract AllowanceHandler is AllowanceBase {
         return ops[key][policy[key].epoch][clock / 3600];
     }
 
+    function gasNow(address key) external view returns (uint256) {
+        return gasInHour[key][policy[key].epoch][clock / 3600];
+    }
+
     function isListed(address key, address to) external view returns (bool) {
         return listed[key][policy[key].epoch][to];
     }
@@ -721,7 +855,7 @@ contract AllowanceHandler is AllowanceBase {
 }
 
 /// T46. Random sequences of payments, time jumps, revokes, fresh grants and
-/// list edits. One campaign of runs x depth = 12 800 handler calls, all seven
+/// list edits. One campaign of runs x depth = 12 800 handler calls, all eight
 /// invariants are checked after every call. See [invariant] in foundry.toml.
 contract InvariantTest is Test {
     AllowanceHandler internal handler;
@@ -732,7 +866,7 @@ contract InvariantTest is Test {
         handler = new AllowanceHandler();
         (account, token) = handler.world();
 
-        bytes4[] memory selectors = new bytes4[](16);
+        bytes4[] memory selectors = new bytes4[](19);
         selectors[0] = AllowanceHandler.pay.selector;
         selectors[1] = AllowanceHandler.payAtEdge.selector;
         selectors[2] = AllowanceHandler.payBig.selector;
@@ -749,6 +883,9 @@ contract InvariantTest is Test {
         selectors[13] = AllowanceHandler.payBurst.selector;
         selectors[14] = AllowanceHandler.payBundle.selector;
         selectors[15] = AllowanceHandler.payPricey.selector;
+        selectors[16] = AllowanceHandler.payHungry.selector;
+        selectors[17] = AllowanceHandler.payWrongHour.selector;
+        selectors[18] = AllowanceHandler.payDrain.selector;
         targetContract(address(handler));
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
     }
@@ -805,11 +942,11 @@ contract InvariantTest is Test {
         }
     }
 
-    /// (5) In any calendar hour a key runs pay() at most maxOpsPerHour times,
-    /// whatever the outcome, bundles included. Counted per grant: a new grant
-    /// by the owner starts a new count.
+    /// (5) In any calendar hour at most maxOpsPerHour operations of a key land,
+    /// whatever the outcome: bundles, starved calls and refusals included.
+    /// Counted per grant: a new grant by the owner starts a new count.
     function invariant_OpsPerHourWithinCap() public view {
-        assertEq(handler.overOps(), 0, "an hour took more pay() calls than maxOpsPerHour");
+        assertEq(handler.overOps(), 0, "an hour took more operations than maxOpsPerHour");
         uint256 clock = handler.clock();
         for (uint256 i = 0; i < 3; i++) {
             address key = handler.keyAt(i);
@@ -819,7 +956,7 @@ contract InvariantTest is Test {
             assertLe(s.opsCount, s.maxOpsPerHour, "stored count above the cap");
             assertLe(handler.opsNow(key), p.maxOps, "model count above the cap");
             if (p.status == SessionPolicy.STATUS_NONE) continue;
-            // The counter of the contract equals the calls seen in the logs.
+            // The counter of the contract equals the operations seen in the logs.
             uint256 stored = s.opsHourIndex == clock / 3600 ? s.opsCount : 0;
             assertEq(stored, handler.opsNow(key), "ops counter drifted");
             if (
@@ -840,6 +977,20 @@ contract InvariantTest is Test {
             address key = handler.keyAt(i);
             assertEq(account.getSession(key).maxCostPerOp, handler.policyOf(key).maxCost, "gas cap drifted");
         }
+    }
+
+    /// (7) In any calendar hour the gas deposit loses at most
+    /// maxOpsPerHour * maxCostPerOp to the operations of one key, by any route:
+    /// single operations, bundles, starved calls, wrong hours, refusals.
+    /// Measured on the deposit in the EntryPoint. Per grant, as (5).
+    function invariant_DepositLossPerHourWithinCap() public view {
+        assertEq(handler.overHourGas(), 0, "deposit lost more than maxOpsPerHour * maxCostPerOp in an hour");
+        for (uint256 i = 0; i < 3; i++) {
+            address key = handler.keyAt(i);
+            AllowanceHandler.Policy memory p = handler.policyOf(key);
+            assertLe(handler.gasNow(key), uint256(p.maxOps) * p.maxCost, "this hour is above its bound");
+        }
+        assertLe(handler.worstHourShare(), 10_000, "an hour above its bound");
     }
 
     /// (4) No single payment above maxSingle.
@@ -874,7 +1025,7 @@ contract InvariantTest is Test {
             uint256 b = uint256(keccak256(abi.encode(seed, i, "b")));
             uint256 c = uint256(keccak256(abi.encode(seed, i, "c")));
             uint256 d = uint256(keccak256(abi.encode(seed, i, "d")));
-            uint256 pick = uint256(keccak256(abi.encode(seed, i))) % 16;
+            uint256 pick = uint256(keccak256(abi.encode(seed, i))) % 19;
             if (pick == 0) handler.pay(a, b, c);
             else if (pick == 1) handler.payAtEdge(a, b, c);
             else if (pick == 2) handler.payBig(a, b, c);
@@ -890,10 +1041,13 @@ contract InvariantTest is Test {
             else if (pick == 12) handler.regrant(a, b, c, d, a >> 128, b >> 128);
             else if (pick == 13) handler.payBurst(a, b, c);
             else if (pick == 14) handler.payBundle(a, b, c);
-            else handler.payPricey(a, b, c, d);
+            else if (pick == 15) handler.payPricey(a, b, c, d);
+            else if (pick == 16) handler.payHungry(a, b, c);
+            else if (pick == 17) handler.payWrongHour(a, b, c, d);
+            else handler.payDrain(a, b, c, d);
         }
 
-        string[14] memory names = [
+        string[16] memory names = [
             "paid",
             "wrong signer",
             "key never granted",
@@ -902,19 +1056,26 @@ contract InvariantTest is Test {
             "gas above maxCostPerOp",
             "not yet valid",
             "expired",
-            "hour is full, AA22",
+            "hour is full, OpsCapReached",
             "recipient not listed",
             "above maxSingle",
             "above the window cap",
             "token paused",
-            "hour filled up inside a bundle"
+            "bundle past the cap, refused whole",
+            "wrong hour in the nonce, AA22",
+            "starved call, landed and counted"
         ];
         for (uint8 k = 0; k < names.length; k++) {
             console.log(names[k], handler.outcomes(k));
         }
         console.log("paid total, token units", handler.paidTotal());
         console.log("gas deposit taken by agent operations, wei", handler.gasTaken());
+        console.log("times a key reached its hourly cap", handler.fullHours());
+        console.log("hour closest to its bound, wei", handler.worstHourGas(), "of", handler.worstHourBound());
+        console.log("the same in hundredths of a percent", handler.worstHourShare());
+        assertGt(handler.worstHourShare(), 5000, "no hour came close to its bound");
         assertGt(handler.gasTaken(), 0);
+        assertGt(handler.fullHours(), 0, "no key ever reached its cap");
         for (uint8 k = 0; k < names.length; k++) {
             assertGt(handler.outcomes(k), 0, names[k]);
         }
@@ -925,6 +1086,7 @@ contract InvariantTest is Test {
         invariant_SinglePaymentWithinCap();
         invariant_OpsPerHourWithinCap();
         invariant_GasChargeWithinCap();
+        invariant_DepositLossPerHourWithinCap();
         invariant_ContractMatchesModel();
     }
 }
