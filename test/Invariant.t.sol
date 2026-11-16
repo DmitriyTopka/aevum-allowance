@@ -25,17 +25,23 @@ contract AllowanceHandler is AllowanceBase {
     uint8 internal constant KEY_NONE = 2;
     uint8 internal constant KEY_REVOKED = 3;
     uint8 internal constant AMOUNT_ZERO = 4;
-    uint8 internal constant NOT_YET_VALID = 5;
-    uint8 internal constant EXPIRED = 6;
-    uint8 internal constant OPS_CAP = 7; // hour is full, the EntryPoint answers AA22
-    uint8 internal constant NOT_LISTED = 8;
-    uint8 internal constant OVER_SINGLE = 9;
-    uint8 internal constant OVER_WINDOW = 10;
-    uint8 internal constant TOKEN_PAUSED = 11;
+    uint8 internal constant GAS_OVER_CAP = 5; // gas limits times maxFeePerGas above maxCostPerOp
+    uint8 internal constant NOT_YET_VALID = 6;
+    uint8 internal constant EXPIRED = 7;
+    uint8 internal constant OPS_CAP = 8; // hour is full, the EntryPoint answers AA22
+    uint8 internal constant NOT_LISTED = 9;
+    uint8 internal constant OVER_SINGLE = 10;
+    uint8 internal constant OVER_WINDOW = 11;
+    uint8 internal constant TOKEN_PAUSED = 12;
     // Passed validation next to others in one bundle, the hour filled up
     // before its turn, pay() reverted.
-    uint8 internal constant CAP_IN_BUNDLE = 12;
-    uint8 internal constant OUTCOMES = 13;
+    uint8 internal constant CAP_IN_BUNDLE = 13;
+    uint8 internal constant OUTCOMES = 14;
+
+    // Gas fields of the operations of _op(): 650 000 gas at 1 gwei.
+    uint256 internal constant BASE_LIMIT = 300_000;
+    uint256 internal constant BASE_PRE_VERIFICATION = 50_000;
+    uint256 internal constant BASE_COST = (2 * BASE_LIMIT + BASE_PRE_VERIFICATION) * 1 gwei;
 
     struct Policy {
         uint8 status;
@@ -46,6 +52,7 @@ contract AllowanceHandler is AllowanceBase {
         uint48 validAfter;
         uint48 validUntil;
         uint32 maxOps;
+        uint128 maxCost;
     }
 
     uint256 public constant FUNDING = 1_000_000 * 1e6;
@@ -66,6 +73,13 @@ contract AllowanceHandler is AllowanceBase {
     uint256 public clock;
     uint256 public startBalance;
     uint256 public paidTotal;
+    uint256 public gasTaken; // wei that agent operations took from the gas deposit
+
+    // Gas fields of the next agent operation. payPricey moves them, everybody
+    // else signs the base values.
+    uint256 internal preVerificationNow = BASE_PRE_VERIFICATION;
+    uint256 internal feeNow = 1 gwei;
+    uint256 internal depositMark; // deposit right before the attempt under way
 
     // Broken rules. All of them must stay zero.
     uint256 public overWindow; // a window took more than maxDaily
@@ -73,6 +87,7 @@ contract AllowanceHandler is AllowanceBase {
     uint256 public afterRevoke; // a revoked or never granted key paid
     uint256 public overOps; // an hour saw more pay() calls of one key than maxOpsPerHour
     uint256 public overSingle; // one payment above maxSingle
+    uint256 public overCost; // an operation took more than maxCostPerOp from the deposit, or a refused one took anything
     uint256 public outOfTime; // paid before validAfter or after validUntil
     uint256 public badSigner; // paid with a signature of somebody else
     uint256 public leaked; // the account balance moved by a wrong amount
@@ -94,8 +109,9 @@ contract AllowanceHandler is AllowanceBase {
         clock = block.timestamp;
 
         // Mirror of the grant made in AllowanceBase.setUp.
-        policy[agent] =
-            Policy(SessionPolicy.STATUS_ACTIVE, 1, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil, MAX_OPS);
+        policy[agent] = Policy(
+            SessionPolicy.STATUS_ACTIVE, 1, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil, MAX_OPS, MAX_COST
+        );
         address[] memory first = _threeRecipients();
         for (uint256 i = 0; i < first.length; i++) {
             listed[agent][1][first[i]] = true;
@@ -161,6 +177,33 @@ contract AllowanceHandler is AllowanceBase {
         }
     }
 
+    /// Agent payment whose gas fields sit right at the gas cap of the key, one
+    /// gas unit above it, or anywhere. The fee recipient gets the whole
+    /// preVerificationGas, so an operation at the cap really takes close to it.
+    function payPricey(uint256 keySeed, uint256 toSeed, uint256 amountSeed, uint256 gasSeed)
+        external
+        step("payPricey")
+    {
+        uint256 k = keySeed % 3;
+        (uint256 single,,) = _room(keys[k]);
+        uint256 cap = policy[keys[k]].maxCost == 0 ? MAX_COST : policy[keys[k]].maxCost;
+
+        feeNow = (gasSeed >> 8) % 8 == 0 ? 0 : 1 gwei * (1 + (gasSeed >> 16) % 5);
+        uint256 room = feeNow == 0 ? 0 : cap / feeNow; // gas units the cap leaves at this fee
+        uint256 mode = gasSeed % 4;
+        if (mode == 3 || room < 2 * BASE_LIMIT) {
+            preVerificationNow = bound(gasSeed >> 32, 0, 2_000_000);
+        } else if (mode == 2) {
+            preVerificationNow = room - 2 * BASE_LIMIT + 1; // one gas unit too many
+        } else {
+            preVerificationNow = room - 2 * BASE_LIMIT; // the last one that fits
+        }
+
+        _attempt(keys[k], pks[k], _target(keys[k], toSeed), bound(amountSeed, 1, single));
+        preVerificationNow = BASE_PRE_VERIFICATION;
+        feeNow = 1 gwei;
+    }
+
     /// Several operations of one key in a single handleOps call. The EntryPoint
     /// validates all of them before it executes the first, so validation cannot
     /// stop the ones that come after the hour is full. pay() has to.
@@ -184,7 +227,7 @@ contract AllowanceHandler is AllowanceBase {
         for (uint256 i = 0; i < n; i++) {
             uint256 r = uint256(keccak256(abi.encode(amountSeed, i)));
             uint256 amount = r % 4 == 0 ? single + 1 : bound(r, 1, single);
-            bundle[i] = _sign(_op(_payCall(key, to, amount), uint192(uint160(key)) + uint192(i)), pks[k]);
+            bundle[i] = _sign(_opNow(_payCall(key, to, amount), uint192(uint160(key)) + uint192(i)), pks[k]);
 
             uint8 expected = _predictAfter(key, key, to, amount, expectedPaid, expectedRan);
             if (expected == OPS_CAP) expected = CAP_IN_BUNDLE;
@@ -196,6 +239,7 @@ contract AllowanceHandler is AllowanceBase {
 
         uint256 toBefore = token.balanceOf(to);
         uint256 accountBefore = token.balanceOf(address(account));
+        depositMark = account.getDeposit();
         vm.recordLogs();
         vm.prank(bundler, bundler);
         try entryPoint.handleOps(bundle, bundler) {}
@@ -204,6 +248,8 @@ contract AllowanceHandler is AllowanceBase {
         }
         uint256 ran = _countRan(key);
         uint256 got = token.balanceOf(to) - toBefore;
+        // Every operation of the bundle passed validation, each may take its cap.
+        _bookGas(n * uint256(p.maxCost));
 
         if (accountBefore - token.balanceOf(address(account)) != got) leaked++;
         if (ran != expectedRan) modelDrift++;
@@ -410,12 +456,14 @@ contract AllowanceHandler is AllowanceBase {
         else if (o == 4) p.maxOps = MAX_OPS;
         else p.maxOps = type(uint32).max;
 
+        p.maxCost = _pickCost(mask >> 40);
+
         address[] memory list = _subset(mask);
         bool expected = policy[key].status != SessionPolicy.STATUS_ACTIVE;
 
         vm.prank(owner);
         try account.grantKey(
-            key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, p.maxOps, MAX_COST, list
+            key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, p.maxOps, p.maxCost, list
         ) {
             if (!expected) {
                 modelDrift++;
@@ -430,6 +478,17 @@ contract AllowanceHandler is AllowanceBase {
         } catch {
             if (expected) modelDrift++;
         }
+    }
+
+    /// Gas cap of a new grant. One grant in eight cannot afford even a base
+    /// operation, one sits exactly on its price.
+    function _pickCost(uint256 seed) internal pure returns (uint128) {
+        uint256 c = seed % 8;
+        if (c == 0) return uint128(bound(seed >> 8, 1, BASE_COST - 1));
+        if (c == 1) return uint128(BASE_COST);
+        if (c < 4) return MAX_COST;
+        if (c < 6) return 2 * MAX_COST;
+        return 0.01 ether;
     }
 
     function addRecipient(uint256 keySeed, uint256 toSeed) external step("addRecipient") {
@@ -489,6 +548,7 @@ contract AllowanceHandler is AllowanceBase {
         if (p.status == SessionPolicy.STATUS_NONE) return KEY_NONE;
         if (p.status == SessionPolicy.STATUS_REVOKED) return KEY_REVOKED;
         if (amount == 0) return AMOUNT_ZERO;
+        if ((2 * BASE_LIMIT + preVerificationNow) * feeNow > p.maxCost) return GAS_OVER_CAP;
         if (clock < p.validAfter) return NOT_YET_VALID;
         if (clock > p.validUntil) return EXPIRED;
         if (ops[key][p.epoch][clock / 3600] + ranBefore >= p.maxOps) return OPS_CAP;
@@ -506,10 +566,12 @@ contract AllowanceHandler is AllowanceBase {
 
         uint256 toBefore = token.balanceOf(to);
         uint256 accountBefore = token.balanceOf(address(account));
+        depositMark = account.getDeposit();
         vm.recordLogs();
-        bool landed = _send(_sign(_op(_payCall(key, to, amount), uint192(uint160(signer))), signerPk));
+        bool landed = _send(_sign(_opNow(_payCall(key, to, amount), uint192(uint160(signer))), signerPk));
         uint256 ran = _countRan(key);
         uint256 got = token.balanceOf(to) - toBefore;
+        _bookGas(landed ? policy[key].maxCost : 0);
 
         if (accountBefore - token.balanceOf(address(account)) != got) leaked++;
         // Refusals of validation revert handleOps, refusals of execution do not.
@@ -537,6 +599,19 @@ contract AllowanceHandler is AllowanceBase {
             if (total > p.maxDaily) overWindow++;
         }
         if (expected != PAID) modelDrift++;
+    }
+
+    /// Operation of the base setup with the gas fields of the moment.
+    function _opNow(bytes memory callData, uint192 lane) internal view returns (PackedUserOperation memory op) {
+        op = _op(callData, lane);
+        _setGas(op, BASE_LIMIT, BASE_LIMIT, preVerificationNow, feeNow, feeNow);
+    }
+
+    /// What the deposit lost since `depositMark` against the most it may lose.
+    function _bookGas(uint256 allowed) internal {
+        uint256 taken = depositMark - account.getDeposit();
+        gasTaken += taken;
+        if (taken > allowed) overCost++;
     }
 
     /// Payment events of `key` in the logs recorded since vm.recordLogs().
@@ -646,7 +721,7 @@ contract AllowanceHandler is AllowanceBase {
 }
 
 /// T46. Random sequences of payments, time jumps, revokes, fresh grants and
-/// list edits. One campaign of runs x depth = 12 800 handler calls, all six
+/// list edits. One campaign of runs x depth = 12 800 handler calls, all seven
 /// invariants are checked after every call. See [invariant] in foundry.toml.
 contract InvariantTest is Test {
     AllowanceHandler internal handler;
@@ -657,7 +732,7 @@ contract InvariantTest is Test {
         handler = new AllowanceHandler();
         (account, token) = handler.world();
 
-        bytes4[] memory selectors = new bytes4[](15);
+        bytes4[] memory selectors = new bytes4[](16);
         selectors[0] = AllowanceHandler.pay.selector;
         selectors[1] = AllowanceHandler.payAtEdge.selector;
         selectors[2] = AllowanceHandler.payBig.selector;
@@ -673,6 +748,7 @@ contract InvariantTest is Test {
         selectors[12] = AllowanceHandler.regrant.selector;
         selectors[13] = AllowanceHandler.payBurst.selector;
         selectors[14] = AllowanceHandler.payBundle.selector;
+        selectors[15] = AllowanceHandler.payPricey.selector;
         targetContract(address(handler));
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
     }
@@ -755,6 +831,17 @@ contract InvariantTest is Test {
         }
     }
 
+    /// (6) No operation of an agent key takes more than its maxCostPerOp from
+    /// the gas deposit, whatever gas fields the key signs, and an operation
+    /// that validation refuses takes nothing.
+    function invariant_GasChargeWithinCap() public view {
+        assertEq(handler.overCost(), 0, "an operation took more gas money than maxCostPerOp");
+        for (uint256 i = 0; i < 3; i++) {
+            address key = handler.keyAt(i);
+            assertEq(account.getSession(key).maxCostPerOp, handler.policyOf(key).maxCost, "gas cap drifted");
+        }
+    }
+
     /// (4) No single payment above maxSingle.
     function invariant_SinglePaymentWithinCap() public view {
         assertEq(handler.overSingle(), 0, "payment above maxSingle");
@@ -787,7 +874,7 @@ contract InvariantTest is Test {
             uint256 b = uint256(keccak256(abi.encode(seed, i, "b")));
             uint256 c = uint256(keccak256(abi.encode(seed, i, "c")));
             uint256 d = uint256(keccak256(abi.encode(seed, i, "d")));
-            uint256 pick = uint256(keccak256(abi.encode(seed, i))) % 15;
+            uint256 pick = uint256(keccak256(abi.encode(seed, i))) % 16;
             if (pick == 0) handler.pay(a, b, c);
             else if (pick == 1) handler.payAtEdge(a, b, c);
             else if (pick == 2) handler.payBig(a, b, c);
@@ -802,15 +889,17 @@ contract InvariantTest is Test {
             else if (pick == 11) handler.removeRecipient(a, b);
             else if (pick == 12) handler.regrant(a, b, c, d, a >> 128, b >> 128);
             else if (pick == 13) handler.payBurst(a, b, c);
-            else handler.payBundle(a, b, c);
+            else if (pick == 14) handler.payBundle(a, b, c);
+            else handler.payPricey(a, b, c, d);
         }
 
-        string[13] memory names = [
+        string[14] memory names = [
             "paid",
             "wrong signer",
             "key never granted",
             "key revoked",
             "amount zero",
+            "gas above maxCostPerOp",
             "not yet valid",
             "expired",
             "hour is full, AA22",
@@ -824,6 +913,8 @@ contract InvariantTest is Test {
             console.log(names[k], handler.outcomes(k));
         }
         console.log("paid total, token units", handler.paidTotal());
+        console.log("gas deposit taken by agent operations, wei", handler.gasTaken());
+        assertGt(handler.gasTaken(), 0);
         for (uint8 k = 0; k < names.length; k++) {
             assertGt(handler.outcomes(k), 0, names[k]);
         }
@@ -833,6 +924,7 @@ contract InvariantTest is Test {
         invariant_NoPaymentAfterRevoke();
         invariant_SinglePaymentWithinCap();
         invariant_OpsPerHourWithinCap();
+        invariant_GasChargeWithinCap();
         invariant_ContractMatchesModel();
     }
 }
