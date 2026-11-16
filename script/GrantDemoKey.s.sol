@@ -13,7 +13,7 @@ contract GrantDemoKey is Script {
     uint128 constant MAX_WINDOW = 250_000; // 0.25 tUSD8 per window
     uint32 constant WINDOW = 3600;
     uint32 constant MAX_OPS_PER_HOUR = 30;
-    uint128 constant MAX_COST_PER_OP = 0.0007 ether; // tQDAY, see SPEC_NOTES_1.7
+    uint128 constant MAX_COST_PER_OP = 0.00055 ether; // tQDAY, 152k gas measured on chain 16.11, see README
     uint48 constant LIFETIME = 30 days;
 
     function run() external {

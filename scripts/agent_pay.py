@@ -30,7 +30,7 @@ EXPLORER = "https://explorer-test.qday.info/tx/"
 DECIMALS = 6
 
 # Fixed limits, so the cost of an operation does not hang on the bundler's
-# estimate: 275k gas at 2 gwei is 0.00055 tQDAY, under maxCostPerOp of 0.0007.
+# limits: 275k gas at 2 gwei is 0.00055 tQDAY, exactly the maxCostPerOp of the demo key.
 VERIFICATION_GAS = 130_000
 CALL_GAS = 90_000
 PRE_VERIFICATION_GAS = 55_000

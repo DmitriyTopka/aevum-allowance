@@ -23,8 +23,8 @@ abstract contract AllowanceBase is Test {
     uint128 internal constant MAX_DAILY = 1_000_000; // 1.0
     uint32 internal constant MAX_OPS = 30; // pay() calls per hour, the arena value
     // Most wei one agent operation may reserve for gas, the arena value:
-    // 350 000 gas at 2 gwei. The operations of _op() reserve 650 000 gas at 1 gwei.
-    uint128 internal constant MAX_COST = 0.0007 ether;
+    // 350 000 gas at 2 gwei. The operations of _op() reserve 500 000 gas at 1 gwei.
+    uint128 internal constant MAX_COST = 0.00055 ether;
 
     EntryPoint internal entryPoint;
     MockFiatToken internal token;
@@ -135,7 +135,7 @@ abstract contract AllowanceBase is Test {
         op.sender = address(account);
         op.nonce = entryPoint.getNonce(address(account), (uint192(lane) << 64) | hour);
         op.callData = callData;
-        op.accountGasLimits = bytes32((uint256(300_000) << 128) | 300_000);
+        op.accountGasLimits = bytes32((uint256(250_000) << 128) | 200_000);
         op.preVerificationGas = 50_000;
         op.gasFees = bytes32((uint256(1 gwei) << 128) | 1 gwei);
     }

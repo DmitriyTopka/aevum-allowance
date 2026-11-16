@@ -146,8 +146,8 @@ contract HourNonceTest is AllowanceBase {
             for (uint256 i = 0; i < 12; i++) {
                 PackedUserOperation memory op =
                     _op(_payCall(agentB, i % 3 == 0 ? notListed : payeeA, SMALL), uint128(i % 5));
-                // 700 000 gas at 1 gwei is the cap itself. Every other one is starved.
-                _setGas(op, 300_000, i % 2 == 0 ? 1000 : 100_000, i % 2 == 0 ? 399_000 : 300_000, 1 gwei, 1 gwei);
+                // 550 000 gas at 1 gwei is the cap itself. Every other one is starved.
+                _setGas(op, 150_000, i % 2 == 0 ? 1000 : 100_000, i % 2 == 0 ? 399_000 : 300_000, 1 gwei, 1 gwei);
                 if (_tryHandle(_sign(op, agentBPk))) landed++;
             }
             assertEq(landed, 4);

@@ -10,7 +10,7 @@ import {MockFiatToken} from "./mocks/MockFiatToken.sol";
 /// Gas cap of an agent key. The key signs the gas fields of its own operation
 /// and anyone may call handleOps and keep the fee, so validation refuses an
 /// operation that reserves more than maxCostPerOp wei of the deposit.
-/// The base grant gives the agent key MAX_COST = 0.0007 ether.
+/// The base grant gives the agent key MAX_COST = 0.00055 ether.
 contract GasCapTest is AllowanceBase {
     uint256 private constant SMALL = 1000;
     // What an honest operation asks for on the arena, with room to spare.
@@ -77,7 +77,7 @@ contract GasCapTest is AllowanceBase {
     // T50
     function test_GasLimitsAboveCapRejected() public {
         uint256 deposit = account.getDeposit();
-        // 1 gwei leaves room for 700 000 gas. Each limit alone goes over it.
+        // 1 gwei leaves room for 550 000 gas. Each limit alone goes over it.
         uint256 tooMuch = uint256(MAX_COST) / 1 gwei;
 
         PackedUserOperation memory op = _payOp(tooMuch, CALL_GAS, PRE_VERIFICATION_GAS, 1 gwei);

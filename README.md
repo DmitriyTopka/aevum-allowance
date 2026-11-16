@@ -163,3 +163,6 @@ $ forge --help
 $ anvil --help
 $ cast --help
 ```
+
+### 16.11 cap update
+The demo key's maxCostPerOp was lowered from 0.0007 to 0.00055 tQDAY after measuring pay() on chain (152k gas, bundler charges 1.2 gwei). Revoke [`0x4db5...e1e2`](https://explorer-test.qday.info/tx/0x4db5a9cf426a786eb83809a2823120567c7daa7aea823d0978e846dd758da1e2), new grant [`0xb37b...287f`](https://explorer-test.qday.info/tx/0xb37b050678810ef4a03463faa4d110131859c872f39b0aec6f4273f982c6287f), first payment under the new cap [`0x337c...366d`](https://explorer-test.qday.info/tx/0x337c85517caffc9d1ed0351e5c4aaefe118d1d63b89c68bc513aab932abe366d): 135 152 gas, 4.1 s.
