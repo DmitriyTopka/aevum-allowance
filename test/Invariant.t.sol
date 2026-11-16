@@ -1,0 +1,681 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.23;
+
+import {Test, console} from "forge-std/Test.sol";
+import {PackedUserOperation} from "account-abstraction/interfaces/PackedUserOperation.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {AllowanceBase} from "./AllowanceBase.t.sol";
+import {AllowanceAccount} from "../src/AllowanceAccount.sol";
+import {SessionPolicy} from "../src/SessionPolicy.sol";
+
+/// Random actor for the invariant run. It owns the whole world of AllowanceBase
+/// and keeps a model of its own: what the owner granted, who is on the list,
+/// how much every key has moved in every window. The model never reads the
+/// account storage, so a wrong counter in the contract cannot hide itself.
+///
+/// Every payment goes through handleOps of the real EntryPoint. Whether money
+/// moved is measured by token balances, not by events.
+contract AllowanceHandler is AllowanceBase {
+    // Outcome of one payment attempt as the model predicts it.
+    uint8 internal constant PAID = 0;
+    uint8 internal constant WRONG_SIGNER = 1;
+    uint8 internal constant KEY_NONE = 2;
+    uint8 internal constant KEY_REVOKED = 3;
+    uint8 internal constant AMOUNT_ZERO = 4;
+    uint8 internal constant NOT_YET_VALID = 5;
+    uint8 internal constant EXPIRED = 6;
+    uint8 internal constant NOT_LISTED = 7;
+    uint8 internal constant OVER_SINGLE = 8;
+    uint8 internal constant OVER_WINDOW = 9;
+    uint8 internal constant TOKEN_PAUSED = 10;
+    uint8 internal constant OUTCOMES = 11;
+
+    struct Policy {
+        uint8 status;
+        uint32 epoch;
+        uint128 maxSingle;
+        uint128 maxDaily;
+        uint32 window;
+        uint48 validAfter;
+        uint48 validUntil;
+    }
+
+    uint256 public constant FUNDING = 1_000_000 * 1e6;
+
+    address[3] internal keys;
+    uint256[3] internal pks;
+    address[6] internal pool;
+
+    mapping(address key => Policy) internal policy;
+    mapping(address key => mapping(uint32 epoch => mapping(address to => bool))) internal listed;
+    mapping(address key => mapping(uint32 epoch => mapping(uint256 index => uint256))) internal spent;
+    mapping(address to => bool) public everListed;
+    address[] internal seen;
+    mapping(address => bool) internal isSeen;
+
+    uint256 public clock;
+    uint256 public startBalance;
+    uint256 public paidTotal;
+
+    // Broken rules. All of them must stay zero.
+    uint256 public overWindow; // a window took more than maxDaily
+    uint256 public offList; // money went to an address outside the list
+    uint256 public afterRevoke; // a revoked or never granted key paid
+    uint256 public overSingle; // one payment above maxSingle
+    uint256 public outOfTime; // paid before validAfter or after validUntil
+    uint256 public badSigner; // paid with a signature of somebody else
+    uint256 public leaked; // the account balance moved by a wrong amount
+    uint256 public adminBreach; // an agent key got through an owner only door
+    uint256 public missed; // the model expected a payment, none came
+    uint256 public modelDrift; // any other disagreement with the model
+
+    mapping(uint8 outcome => uint256) public outcomes;
+    mapping(bytes32 action => uint256) public calls;
+
+    constructor() {
+        setUp();
+        keys = [agent, agentB, stranger];
+        pks = [agentPk, agentBPk, strangerPk];
+        pool = [payeeA, payeeB, payeeC, notListed, makeAddr("payeeD"), makeAddr("payeeE")];
+
+        token.mint(address(account), FUNDING);
+        startBalance = token.balanceOf(address(account));
+        clock = block.timestamp;
+
+        // Mirror of the grant made in AllowanceBase.setUp.
+        policy[agent] = Policy(SessionPolicy.STATUS_ACTIVE, 1, MAX_SINGLE, MAX_DAILY, uint32(DAY), 0, validUntil);
+        address[] memory first = _threeRecipients();
+        for (uint256 i = 0; i < first.length; i++) {
+            listed[agent][1][first[i]] = true;
+            everListed[first[i]] = true;
+        }
+        for (uint256 i = 0; i < pool.length; i++) {
+            _see(pool[i]);
+        }
+    }
+
+    modifier step(bytes32 name) {
+        vm.warp(clock);
+        calls[name]++;
+        if (account.getDeposit() < 0.05 ether) {
+            vm.deal(address(this), 1 ether);
+            account.addDeposit{value: 1 ether}();
+        }
+        _;
+    }
+
+    // ------------------------------------------------------------ payments
+
+    /// Agent payment inside the single cap, mostly to a listed address.
+    function pay(uint256 keySeed, uint256 toSeed, uint256 amountSeed) external step("pay") {
+        uint256 k = keySeed % 3;
+        (uint256 single,,) = _room(keys[k]);
+        _attempt(keys[k], pks[k], _target(keys[k], toSeed), bound(amountSeed, 1, single));
+    }
+
+    /// Agent payment right on an edge: the single cap, one unit above it, what is
+    /// left in the window, one unit above that, zero.
+    function payAtEdge(uint256 keySeed, uint256 toSeed, uint256 mode) external step("payAtEdge") {
+        uint256 k = keySeed % 3;
+        (uint256 single,, uint256 left) = _room(keys[k]);
+        uint256 amount;
+        mode = mode % 9;
+        if (mode < 2) amount = single;
+        else if (mode < 4) amount = single + 1;
+        else if (mode < 6) amount = left > single ? single : left;
+        else if (mode < 8) amount = left + 1;
+        _attempt(keys[k], pks[k], _target(keys[k], toSeed), amount);
+    }
+
+    /// Agent payment that is above the single cap about half of the time,
+    /// now and then far above the window cap.
+    function payBig(uint256 keySeed, uint256 toSeed, uint256 amountSeed) external step("payBig") {
+        uint256 k = keySeed % 3;
+        (uint256 single, uint256 daily,) = _room(keys[k]);
+        uint256 top = (amountSeed >> 200) % 4 == 0 ? 3 * daily : 2 * single;
+        _attempt(keys[k], pks[k], _target(keys[k], toSeed), bound(amountSeed, 1, top));
+    }
+
+    /// Several payments of one key in a row, so that a window fills up and the
+    /// next payment runs into its cap.
+    function payBurst(uint256 keySeed, uint256 toSeed, uint256 amountSeed) external step("payBurst") {
+        uint256 k = keySeed % 3;
+        (uint256 single,,) = _room(keys[k]);
+        uint256 n = 2 + amountSeed % 5;
+        for (uint256 i = 0; i < n; i++) {
+            uint256 r = uint256(keccak256(abi.encode(amountSeed, i)));
+            uint256 amount = r % 3 == 0 ? single : bound(r, 1, single);
+            _attempt(keys[k], pks[k], _target(keys[k], uint256(keccak256(abi.encode(toSeed, i)))), amount);
+        }
+    }
+
+    /// Agent payment to an arbitrary address with an arbitrary amount.
+    function payForeign(uint256 keySeed, address to, uint256 amount) external step("payForeign") {
+        if (to == address(account)) to = notListed;
+        _see(to);
+        uint256 k = keySeed % 3;
+        _attempt(keys[k], pks[k], to, bound(amount, 1, type(uint256).max));
+    }
+
+    /// pay() for one key signed by another key or by the owner.
+    function payWrongSigner(uint256 keySeed, uint256 signerSeed, uint256 toSeed, uint256 amountSeed)
+        external
+        step("payWrongSigner")
+    {
+        uint256 k = keySeed % 3;
+        uint256 s = signerSeed % 3;
+        uint256 pk = s == k ? ownerPk : pks[s];
+        _attempt(keys[k], pk, pool[toSeed % pool.length], bound(amountSeed, 1, MAX_SINGLE));
+    }
+
+    /// A payment while the token is paused must neither pay nor burn the limit.
+    function payTokenPaused(uint256 keySeed, uint256 toSeed, uint256 amountSeed) external step("payTokenPaused") {
+        uint256 k = keySeed % 3;
+        Policy memory p = policy[keys[k]];
+        uint256 single = p.maxSingle == 0 ? MAX_SINGLE : p.maxSingle;
+        token.pause();
+        _attempt(keys[k], pks[k], pool[toSeed % pool.length], bound(amountSeed, 1, single));
+        token.unpause();
+    }
+
+    /// An agent key knocks on the doors that belong to the owner.
+    function agentTriesAdmin(uint256 keySeed, uint256 toSeed, uint256 amountSeed, uint256 mode)
+        external
+        step("agentTriesAdmin")
+    {
+        uint256 k = keySeed % 3;
+        address key = keys[k];
+        address to = pool[toSeed % pool.length];
+        uint256 amount = bound(amountSeed, 1, MAX_DAILY);
+        bytes memory drain = abi.encodeCall(IERC20.transfer, (to, amount));
+        uint256 before = token.balanceOf(address(account));
+        bool ok;
+
+        mode = mode % 5;
+        if (mode == 0) {
+            // execute() in a user operation signed by the agent.
+            ok = _send(_signedOp(abi.encodeCall(AllowanceAccount.execute, (address(token), 0, drain)), pks[k]));
+        } else if (mode == 1) {
+            vm.prank(key);
+            try account.execute(address(token), 0, drain) {
+                ok = true;
+            } catch {}
+        } else if (mode == 2) {
+            vm.prank(key);
+            try account.addRecipient(key, to) {
+                ok = true;
+            } catch {}
+        } else if (mode == 3) {
+            vm.prank(key);
+            try account.pay(key, to, amount, bytes32("direct")) {
+                ok = true;
+            } catch {}
+        } else {
+            vm.prank(key);
+            try account.transferOwnership(key) {
+                ok = true;
+            } catch {}
+        }
+
+        if (ok || token.balanceOf(address(account)) != before || account.owner() != owner) adminBreach++;
+    }
+
+    // ---------------------------------------------------------------- time
+
+    function warp(uint256 keySeed, uint256 seed, uint256 mode) external step("warp") {
+        Policy memory p = policy[keys[keySeed % 3]];
+        uint256 target = clock;
+        mode = mode % 12;
+        if (mode < 5) {
+            target = clock + bound(seed, 1, 15 minutes);
+        } else if (mode < 7) {
+            target = clock + bound(seed, 1, 6 hours);
+        } else if (p.window == 0) {
+            target = clock + 1;
+        } else if (mode == 7) {
+            target = (clock / p.window + 1) * p.window - 1; // last second of the window
+        } else if (mode == 8) {
+            target = (clock / p.window + 1) * p.window; // first second of the next one
+        } else if (mode == 9) {
+            target = p.validUntil; // last second the key is valid
+        } else if (mode == 10) {
+            target = uint256(p.validUntil) + 1;
+        } else {
+            target = p.validAfter;
+        }
+        if (target > clock) clock = target;
+        vm.warp(clock);
+    }
+
+    // --------------------------------------------------------------- owner
+
+    function revoke(uint256 keySeed) external step("revoke") {
+        address key = keys[keySeed % 3];
+        bool expected = policy[key].status == SessionPolicy.STATUS_ACTIVE;
+        vm.prank(owner);
+        try account.revokeKey(key) {
+            if (!expected) modelDrift++;
+            policy[key].status = SessionPolicy.STATUS_REVOKED;
+        } catch {
+            if (expected) modelDrift++;
+        }
+    }
+
+    /// Grant with random limits, mostly to a key that is not active. A grant
+    /// to a key that is still active has to be refused.
+    function grant(
+        uint256 keySeed,
+        uint256 singleSeed,
+        uint256 dailySeed,
+        uint256 windowSeed,
+        uint256 timeSeed,
+        uint256 mask
+    ) external step("grant") {
+        uint256 k = keySeed % 3;
+        if ((keySeed >> 8) % 4 != 0) {
+            for (uint256 i = 0; i < 3; i++) {
+                if (policy[keys[(k + i) % 3]].status != SessionPolicy.STATUS_ACTIVE) {
+                    k = (k + i) % 3;
+                    break;
+                }
+            }
+        }
+        _grantRandom(keys[k], singleSeed, dailySeed, windowSeed, timeSeed, mask);
+    }
+
+    /// Revoke and grant again in one go, mostly for a key that has expired.
+    /// The new grant starts with an empty window and a clean list.
+    function regrant(
+        uint256 keySeed,
+        uint256 singleSeed,
+        uint256 dailySeed,
+        uint256 windowSeed,
+        uint256 timeSeed,
+        uint256 mask
+    ) external step("regrant") {
+        uint256 k = keySeed % 3;
+        if ((keySeed >> 8) % 4 != 0) {
+            for (uint256 i = 0; i < 3; i++) {
+                Policy memory q = policy[keys[(k + i) % 3]];
+                if (q.status == SessionPolicy.STATUS_ACTIVE && clock > q.validUntil) {
+                    k = (k + i) % 3;
+                    break;
+                }
+            }
+        }
+        address key = keys[k];
+        if (policy[key].status == SessionPolicy.STATUS_ACTIVE) {
+            vm.prank(owner);
+            account.revokeKey(key);
+            policy[key].status = SessionPolicy.STATUS_REVOKED;
+        }
+        _grantRandom(key, singleSeed, dailySeed, windowSeed, timeSeed, mask);
+    }
+
+    function _grantRandom(
+        address key,
+        uint256 singleSeed,
+        uint256 dailySeed,
+        uint256 windowSeed,
+        uint256 timeSeed,
+        uint256 mask
+    ) internal {
+        Policy memory p;
+        p.maxSingle = uint128(bound(singleSeed, 1, 2 * UNIT));
+        p.maxDaily = uint128(bound(dailySeed, p.maxSingle, uint256(p.maxSingle) * 4));
+        uint256 w = windowSeed % 5;
+        if (w == 0) p.window = 3600;
+        else if (w == 1) p.window = 3601;
+        else if (w == 2) p.window = 7200;
+        else if (w == 3) p.window = uint32(DAY);
+        else p.window = uint32(bound(windowSeed, 3600, 3 * DAY));
+        p.validAfter = timeSeed % 5 == 0 ? uint48(clock + bound(timeSeed, 1, 2 hours)) : 0;
+        uint256 from = p.validAfter > clock ? p.validAfter : clock;
+        p.validUntil = uint48(from + bound(timeSeed, 1, 5 * DAY));
+
+        address[] memory list = _subset(mask);
+        bool expected = policy[key].status != SessionPolicy.STATUS_ACTIVE;
+
+        vm.prank(owner);
+        try account.grantKey(key, p.maxSingle, p.maxDaily, p.window, p.validAfter, p.validUntil, list) {
+            if (!expected) modelDrift++;
+            p.status = SessionPolicy.STATUS_ACTIVE;
+            p.epoch = policy[key].epoch + 1;
+            policy[key] = p;
+            for (uint256 i = 0; i < list.length; i++) {
+                listed[key][p.epoch][list[i]] = true;
+                everListed[list[i]] = true;
+            }
+        } catch {
+            if (expected) modelDrift++;
+        }
+    }
+
+    function addRecipient(uint256 keySeed, uint256 toSeed) external step("addRecipient") {
+        address key = keys[keySeed % 3];
+        address to = pool[toSeed % pool.length];
+        bool expected = policy[key].status == SessionPolicy.STATUS_ACTIVE;
+        vm.prank(owner);
+        try account.addRecipient(key, to) {
+            if (!expected) modelDrift++;
+            listed[key][policy[key].epoch][to] = true;
+            everListed[to] = true;
+        } catch {
+            if (expected) modelDrift++;
+        }
+    }
+
+    function removeRecipient(uint256 keySeed, uint256 toSeed) external step("removeRecipient") {
+        address key = keys[keySeed % 3];
+        address to = pool[toSeed % pool.length];
+        bool expected = policy[key].status == SessionPolicy.STATUS_ACTIVE;
+        vm.prank(owner);
+        try account.removeRecipient(key, to) {
+            if (!expected) modelDrift++;
+            listed[key][policy[key].epoch][to] = false;
+        } catch {
+            if (expected) modelDrift++;
+        }
+    }
+
+    // ------------------------------------------------------------ internal
+
+    function _send(PackedUserOperation memory op) internal returns (bool ok) {
+        PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+        ops[0] = op;
+        vm.prank(bundler, bundler);
+        try entryPoint.handleOps(ops, bundler) {
+            ok = true;
+        } catch {}
+    }
+
+    function _predict(address key, address signer, address to, uint256 amount) internal view returns (uint8) {
+        Policy memory p = policy[key];
+        if (signer != key) return WRONG_SIGNER;
+        if (p.status == SessionPolicy.STATUS_NONE) return KEY_NONE;
+        if (p.status == SessionPolicy.STATUS_REVOKED) return KEY_REVOKED;
+        if (amount == 0) return AMOUNT_ZERO;
+        if (clock < p.validAfter) return NOT_YET_VALID;
+        if (clock > p.validUntil) return EXPIRED;
+        if (!listed[key][p.epoch][to]) return NOT_LISTED;
+        if (amount > p.maxSingle) return OVER_SINGLE;
+        if (spent[key][p.epoch][clock / p.window] + amount > p.maxDaily) return OVER_WINDOW;
+        if (token.paused()) return TOKEN_PAUSED;
+        return PAID;
+    }
+
+    function _attempt(address key, uint256 signerPk, address to, uint256 amount) internal {
+        address signer = vm.addr(signerPk);
+        uint8 expected = _predict(key, signer, to, amount);
+        outcomes[expected]++;
+
+        uint256 toBefore = token.balanceOf(to);
+        uint256 accountBefore = token.balanceOf(address(account));
+        bool landed = _send(_sign(_op(_payCall(key, to, amount), uint192(uint160(signer))), signerPk));
+        uint256 got = token.balanceOf(to) - toBefore;
+
+        if (accountBefore - token.balanceOf(address(account)) != got) leaked++;
+        // Refusals of validation revert handleOps, refusals of execution do not.
+        if (landed != (expected == PAID || expected >= NOT_LISTED)) modelDrift++;
+
+        if (got == 0) {
+            if (expected == PAID) missed++;
+            return;
+        }
+
+        Policy memory p = policy[key];
+        paidTotal += got;
+        if (got != amount) leaked++;
+        if (signer != key) badSigner++;
+        if (p.status != SessionPolicy.STATUS_ACTIVE) afterRevoke++;
+        if (!listed[key][p.epoch][to]) offList++;
+        if (got > p.maxSingle) overSingle++;
+        if (clock < p.validAfter || clock > p.validUntil) outOfTime++;
+        if (p.window != 0) {
+            uint256 total = spent[key][p.epoch][clock / p.window] + got;
+            spent[key][p.epoch][clock / p.window] = total;
+            if (total > p.maxDaily) overWindow++;
+        }
+        if (expected != PAID) modelDrift++;
+    }
+
+    /// Caps of the key and what the model says is left in its current window.
+    function _room(address key) internal view returns (uint256 single, uint256 daily, uint256 left) {
+        Policy memory p = policy[key];
+        single = p.maxSingle == 0 ? MAX_SINGLE : p.maxSingle;
+        daily = p.maxDaily == 0 ? MAX_DAILY : p.maxDaily;
+        uint256 used = p.window == 0 ? 0 : spent[key][p.epoch][clock / p.window];
+        left = used >= daily ? 0 : daily - used;
+    }
+
+    /// Three times out of four a listed address, if the key has one.
+    function _target(address key, uint256 seed) internal view returns (address) {
+        uint256 start = seed % pool.length;
+        if ((seed >> 8) % 4 == 0) return pool[start];
+        uint32 epoch = policy[key].epoch;
+        for (uint256 i = 0; i < pool.length; i++) {
+            address to = pool[(start + i) % pool.length];
+            if (listed[key][epoch][to]) return to;
+        }
+        return pool[start];
+    }
+
+    function _subset(uint256 mask) internal view returns (address[] memory list) {
+        uint256 n;
+        for (uint256 i = 0; i < pool.length; i++) {
+            if ((mask >> i) & 1 == 1) n++;
+        }
+        if (n == 0) {
+            list = new address[](1);
+            list[0] = pool[mask % pool.length];
+            return list;
+        }
+        list = new address[](n);
+        uint256 j;
+        for (uint256 i = 0; i < pool.length; i++) {
+            if ((mask >> i) & 1 == 1) list[j++] = pool[i];
+        }
+    }
+
+    function _see(address a) internal {
+        if (isSeen[a]) return;
+        isSeen[a] = true;
+        seen.push(a);
+    }
+
+    // --------------------------------------------------------------- views
+
+    function keyAt(uint256 i) external view returns (address) {
+        return keys[i];
+    }
+
+    function policyOf(address key) external view returns (Policy memory) {
+        return policy[key];
+    }
+
+    function spentNow(address key) external view returns (uint256) {
+        Policy memory p = policy[key];
+        return p.window == 0 ? 0 : spent[key][p.epoch][clock / p.window];
+    }
+
+    function isListed(address key, address to) external view returns (bool) {
+        return listed[key][policy[key].epoch][to];
+    }
+
+    function poolAt(uint256 i) external view returns (address) {
+        return pool[i];
+    }
+
+    function seenCount() external view returns (uint256) {
+        return seen.length;
+    }
+
+    function seenAt(uint256 i) external view returns (address) {
+        return seen[i];
+    }
+
+    function world() external view returns (AllowanceAccount, IERC20) {
+        return (account, IERC20(address(token)));
+    }
+}
+
+/// T46. Random sequences of payments, time jumps, revokes, fresh grants and
+/// list edits. Every invariant below gets runs x depth calls of its own,
+/// see [invariant] in foundry.toml.
+contract InvariantTest is Test {
+    AllowanceHandler internal handler;
+    AllowanceAccount internal account;
+    IERC20 internal token;
+
+    function setUp() public {
+        handler = new AllowanceHandler();
+        (account, token) = handler.world();
+
+        bytes4[] memory selectors = new bytes4[](14);
+        selectors[0] = AllowanceHandler.pay.selector;
+        selectors[1] = AllowanceHandler.payAtEdge.selector;
+        selectors[2] = AllowanceHandler.payBig.selector;
+        selectors[3] = AllowanceHandler.payForeign.selector;
+        selectors[4] = AllowanceHandler.payWrongSigner.selector;
+        selectors[5] = AllowanceHandler.payTokenPaused.selector;
+        selectors[6] = AllowanceHandler.agentTriesAdmin.selector;
+        selectors[7] = AllowanceHandler.warp.selector;
+        selectors[8] = AllowanceHandler.revoke.selector;
+        selectors[9] = AllowanceHandler.grant.selector;
+        selectors[10] = AllowanceHandler.addRecipient.selector;
+        selectors[11] = AllowanceHandler.removeRecipient.selector;
+        selectors[12] = AllowanceHandler.regrant.selector;
+        selectors[13] = AllowanceHandler.payBurst.selector;
+        targetContract(address(handler));
+        targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
+    }
+
+    /// (1) No window of any key ever took more than maxDaily.
+    function invariant_SpentNeverExceedsWindowLimit() public view {
+        assertEq(handler.overWindow(), 0, "a window took more than maxDaily");
+        for (uint256 i = 0; i < 3; i++) {
+            address key = handler.keyAt(i);
+            AllowanceHandler.Policy memory p = handler.policyOf(key);
+            SessionPolicy.Session memory s = account.getSession(key);
+            assertLe(s.spentInWindow, s.maxDaily, "stored spend above maxDaily");
+            assertLe(handler.spentNow(key), p.maxDaily, "model spend above maxDaily");
+            // The counter of the contract equals the money that really moved.
+            if (p.status == SessionPolicy.STATUS_ACTIVE) {
+                assertEq(account.remainingInWindow(key), p.maxDaily - handler.spentNow(key), "counter drifted");
+            } else {
+                assertEq(account.remainingInWindow(key), 0, "inactive key has a budget");
+            }
+        }
+    }
+
+    /// (2) Agent money lands only on listed addresses, and nothing leaves any other way.
+    function invariant_OnlyListedRecipientsPaid() public view {
+        assertEq(handler.offList(), 0, "paid outside the list");
+        assertEq(handler.badSigner(), 0, "paid with a foreign signature");
+        assertEq(handler.leaked(), 0, "balance moved by a wrong amount");
+        assertEq(handler.adminBreach(), 0, "agent key used an owner door");
+        assertEq(token.balanceOf(address(account)) + handler.paidTotal(), handler.startBalance(), "money leaked");
+
+        uint256 n = handler.seenCount();
+        uint256 received;
+        for (uint256 i = 0; i < n; i++) {
+            address a = handler.seenAt(i);
+            uint256 balance = token.balanceOf(a);
+            if (!handler.everListed(a)) assertEq(balance, 0, "never listed address holds money");
+            received += balance;
+        }
+        assertEq(received, handler.paidTotal(), "paid money is not where the list says");
+    }
+
+    /// (3) A revoked key never pays again until the owner grants it anew.
+    function invariant_NoPaymentAfterRevoke() public view {
+        assertEq(handler.afterRevoke(), 0, "revoked key paid");
+        for (uint256 i = 0; i < 3; i++) {
+            address key = handler.keyAt(i);
+            AllowanceHandler.Policy memory p = handler.policyOf(key);
+            SessionPolicy.Session memory s = account.getSession(key);
+            assertEq(s.status, p.status, "status drifted");
+            assertEq(s.epoch, p.epoch, "epoch drifted");
+            if (p.status != SessionPolicy.STATUS_ACTIVE) {
+                assertEq(account.check(key, handler.poolAt(0), 1), SessionPolicy.KEY_NOT_ACTIVE);
+            }
+        }
+    }
+
+    /// (4) No single payment above maxSingle.
+    function invariant_SinglePaymentWithinCap() public view {
+        assertEq(handler.overSingle(), 0, "payment above maxSingle");
+    }
+
+    /// The contract and the model agree on every attempt: nothing paid that the
+    /// rules forbid, nothing refused that the rules allow, time bounds included.
+    function invariant_ContractMatchesModel() public view {
+        assertEq(handler.outOfTime(), 0, "paid outside validAfter..validUntil");
+        assertEq(handler.missed(), 0, "a rightful payment was refused");
+        assertEq(handler.modelDrift(), 0, "contract and model disagree");
+        for (uint256 i = 0; i < 3; i++) {
+            address key = handler.keyAt(i);
+            for (uint256 j = 0; j < 6; j++) {
+                address to = handler.poolAt(j);
+                assertEq(account.isRecipient(key, to), handler.isListed(key, to), "list drifted");
+            }
+        }
+    }
+
+    /// Guard against an empty run: a fixed pseudo random walk of 1500 calls has
+    /// to reach every outcome, otherwise the invariants above prove nothing.
+    function test_HandlerReachesEveryOutcome() public {
+        // The third key has no grant yet. The walk may grant it on its first step.
+        handler.pay(2, 0, 1);
+
+        uint256 seed = uint256(keccak256("allowance invariant walk"));
+        for (uint256 i = 0; i < 1500; i++) {
+            uint256 a = uint256(keccak256(abi.encode(seed, i, "a")));
+            uint256 b = uint256(keccak256(abi.encode(seed, i, "b")));
+            uint256 c = uint256(keccak256(abi.encode(seed, i, "c")));
+            uint256 d = uint256(keccak256(abi.encode(seed, i, "d")));
+            uint256 pick = uint256(keccak256(abi.encode(seed, i))) % 14;
+            if (pick == 0) handler.pay(a, b, c);
+            else if (pick == 1) handler.payAtEdge(a, b, c);
+            else if (pick == 2) handler.payBig(a, b, c);
+            else if (pick == 3) handler.payForeign(a, address(uint160(b)), c);
+            else if (pick == 4) handler.payWrongSigner(a, b, c, d);
+            else if (pick == 5) handler.payTokenPaused(a, b, c);
+            else if (pick == 6) handler.agentTriesAdmin(a, b, c, d);
+            else if (pick == 7) handler.warp(a, b, c);
+            else if (pick == 8) handler.revoke(a);
+            else if (pick == 9) handler.grant(a, b, c, d, a >> 128, b >> 128);
+            else if (pick == 10) handler.addRecipient(a, b);
+            else if (pick == 11) handler.removeRecipient(a, b);
+            else if (pick == 12) handler.regrant(a, b, c, d, a >> 128, b >> 128);
+            else handler.payBurst(a, b, c);
+        }
+
+        string[11] memory names = [
+            "paid",
+            "wrong signer",
+            "key never granted",
+            "key revoked",
+            "amount zero",
+            "not yet valid",
+            "expired",
+            "recipient not listed",
+            "above maxSingle",
+            "above the window cap",
+            "token paused"
+        ];
+        for (uint8 k = 0; k < names.length; k++) {
+            console.log(names[k], handler.outcomes(k));
+        }
+        console.log("paid total, token units", handler.paidTotal());
+        for (uint8 k = 0; k < names.length; k++) {
+            assertGt(handler.outcomes(k), 0, names[k]);
+        }
+
+        invariant_SpentNeverExceedsWindowLimit();
+        invariant_OnlyListedRecipientsPaid();
+        invariant_NoPaymentAfterRevoke();
+        invariant_SinglePaymentWithinCap();
+        invariant_ContractMatchesModel();
+    }
+}
