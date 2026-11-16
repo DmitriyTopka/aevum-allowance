@@ -520,8 +520,8 @@ contract AllowanceHandler is AllowanceBase {
 }
 
 /// T46. Random sequences of payments, time jumps, revokes, fresh grants and
-/// list edits. Every invariant below gets runs x depth calls of its own,
-/// see [invariant] in foundry.toml.
+/// list edits. One campaign of runs x depth = 12 800 handler calls, all five
+/// invariants are checked after every call. See [invariant] in foundry.toml.
 contract InvariantTest is Test {
     AllowanceHandler internal handler;
     AllowanceAccount internal account;

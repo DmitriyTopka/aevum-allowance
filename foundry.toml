@@ -16,7 +16,8 @@ remappings = [
 [rpc_endpoints]
 aevum = "https://rpc-test.qday.info"
 
-# T46: every invariant gets runs x depth = 12 800 handler calls.
+# T46: one campaign of runs x depth = 12 800 handler calls, every invariant
+# is checked after each call.
 # The handler catches every expected refusal itself, so any revert is a failure.
 [invariant]
 runs = 128
