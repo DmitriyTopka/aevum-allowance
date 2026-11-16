@@ -120,10 +120,20 @@ abstract contract AllowanceBase is Test {
         return abi.encodeCall(AllowanceAccount.pay, (key, to, amount, bytes32("inv-1")));
     }
 
-    /// Unsigned operation on a nonce lane of its own, as the agent service will do.
-    function _op(bytes memory callData, uint192 lane) internal view returns (PackedUserOperation memory op) {
+    /// Unsigned operation on a nonce lane of its own, in the hour of the block,
+    /// as the agent service will build it.
+    function _op(bytes memory callData, uint128 lane) internal view returns (PackedUserOperation memory) {
+        return _opInHour(callData, lane, uint64(vm.getBlockTimestamp() / 3600));
+    }
+
+    /// The same with any hour in the nonce: lane | hour | sequence.
+    function _opInHour(bytes memory callData, uint128 lane, uint64 hour)
+        internal
+        view
+        returns (PackedUserOperation memory op)
+    {
         op.sender = address(account);
-        op.nonce = entryPoint.getNonce(address(account), lane);
+        op.nonce = entryPoint.getNonce(address(account), (uint192(lane) << 64) | hour);
         op.callData = callData;
         op.accountGasLimits = bytes32((uint256(300_000) << 128) | 300_000);
         op.preVerificationGas = 50_000;
@@ -138,7 +148,7 @@ abstract contract AllowanceBase is Test {
     }
 
     function _signedOp(bytes memory callData, uint256 pk) internal view returns (PackedUserOperation memory) {
-        return _sign(_op(callData, uint192(uint160(vm.addr(pk)))), pk);
+        return _sign(_op(callData, uint128(uint160(vm.addr(pk)))), pk);
     }
 
     /// Full trip through the real EntryPoint.
@@ -164,11 +174,14 @@ abstract contract AllowanceBase is Test {
         _handle(_signedOp(_payCall(agent, to, amount), agentPk));
     }
 
-    /// Validation only, called the way the EntryPoint calls it.
-    function _validate(PackedUserOperation memory op) internal returns (uint256) {
+    /// Validation only, called the way the EntryPoint calls it. A dry run:
+    /// validation of an agent operation counts it, the count is rolled back.
+    function _validate(PackedUserOperation memory op) internal returns (uint256 data) {
         bytes32 hash = entryPoint.getUserOpHash(op);
+        uint256 snapshot = vm.snapshotState();
         vm.prank(address(entryPoint));
-        return account.validateUserOp(op, hash, 0);
+        data = account.validateUserOp(op, hash, 0);
+        vm.revertToState(snapshot);
     }
 
     function _ops(address key) internal view returns (uint256) {

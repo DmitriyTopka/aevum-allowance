@@ -15,16 +15,30 @@ contract ValidationTest is AllowanceBase {
         return (uint256(until) << 160) | (uint256(after_) << 208);
     }
 
-    // T07, validation half
+    /// Bounds of the first hour of the tests, the answer for a key that outlives it.
+    function _hourBounds() private pure returns (uint256) {
+        return _pack(uint48(T0 + 3599), uint48(T0));
+    }
+
+    // T07, validation half. The bounds are the hour named in the nonce, cut
+    // by the life of the key. T0 is the first second of an hour.
     function test_ValidationDataCarriesTimeBounds() public {
+        // The key lives longer than the hour on both sides: the hour wins.
         _grant(agentB, MAX_SINGLE, MAX_DAILY, uint32(DAY), uint48(T0 - 5), validUntil);
         uint256 data = _validate(_signedOp(_payCall(agentB, payeeA, 300_000), agentBPk));
-        assertEq(data, _pack(validUntil, uint48(T0 - 5)));
+        assertEq(data, _pack(uint48(T0 + 3599), uint48(T0)));
 
         ValidationData memory parsed = _parseValidationData(data);
         assertEq(parsed.aggregator, address(0));
-        assertEq(parsed.validUntil, validUntil);
-        assertEq(parsed.validAfter, T0 - 5);
+        assertEq(parsed.validUntil, T0 + 3599);
+        assertEq(parsed.validAfter, T0);
+
+        // The key starts and ends inside the hour: the key wins.
+        vm.prank(owner);
+        account.revokeKey(agentB);
+        _grant(agentB, MAX_SINGLE, MAX_DAILY, uint32(DAY), uint48(T0 + 5), uint48(T0 + 1000));
+        data = _validate(_signedOp(_payCall(agentB, payeeA, 300_000), agentBPk));
+        assertEq(data, _pack(uint48(T0 + 1000), uint48(T0 + 5)));
     }
 
     // T08
@@ -69,11 +83,11 @@ contract ValidationTest is AllowanceBase {
 
     // T11 and T12: both refusals belong to execution, validation lets them through.
     function test_ValidatePassesForeignRecipient() public {
-        assertEq(_validate(_signedOp(_payCall(agent, notListed, 100_000), agentPk)), _pack(validUntil, 0));
+        assertEq(_validate(_signedOp(_payCall(agent, notListed, 100_000), agentPk)), _hourBounds());
     }
 
     function test_ValidatePassesOverSingle() public {
-        assertEq(_validate(_signedOp(_payCall(agent, payeeA, 510_000), agentPk)), _pack(validUntil, 0));
+        assertEq(_validate(_signedOp(_payCall(agent, payeeA, 510_000), agentPk)), _hourBounds());
     }
 
     // T13
@@ -141,8 +155,10 @@ contract ValidationTest is AllowanceBase {
         vm.warp(uint256(validUntil) + 1);
         PackedUserOperation memory op = _signedOp(_payCall(agent, payeeA, 300_000), agentPk);
 
-        // The account itself does not look at the clock: same answer as on day one.
-        assertEq(_validate(op), _pack(validUntil, 0));
+        // The account itself does not look at the clock. validUntil is the first
+        // second of the hour the operation names, so the hour and the life of
+        // the key meet in that one second, and it has passed.
+        assertEq(_validate(op), _pack(validUntil, validUntil));
 
         _expectFailedOp("AA22 expired or not due");
         _handle(op);
@@ -158,9 +174,12 @@ contract ValidationTest is AllowanceBase {
         _expectFailedOp("AA22 expired or not due");
         _handle(op);
 
-        // Same signed operation goes through once the start time has passed.
+        // The start time has passed. That operation named the hour before it
+        // and stays out, one built now goes through.
         vm.warp(uint256(start) + 1);
+        _expectFailedOp("AA22 expired or not due");
         _handle(op);
+        _handle(_signedOp(_payCall(agentB, payeeA, 300_000), agentBPk));
         assertEq(token.balanceOf(payeeA), 300_000);
     }
 

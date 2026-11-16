@@ -65,6 +65,7 @@ contract AllowanceAccount is BaseAccount {
     error KeyMismatch(address inCallData, address signer);
     error AmountZero();
     error OpsCapReached(address key);
+    error NonceHourOutOfRange(uint64 hour);
     error GasCostAboveCap(uint256 gas, uint256 maxFeePerGas, uint256 maxCostPerOp);
     error PaymasterNotAllowed();
     error InvalidPolicy(string why);
@@ -122,7 +123,7 @@ contract AllowanceAccount is BaseAccount {
 
     /// @notice Dry run of pay() for the agent service. Reads the clock, eth_call only.
     /// @return code 0 will pay, 1 to 3 will be denied with an event,
-    /// 4 the hourly cap of pay() calls is used up, 5 key is not active, 6 key is expired or not yet valid, 7 amount is zero.
+    /// 4 the hourly cap of operations is used up, 5 key is not active, 6 key is expired or not yet valid, 7 amount is zero.
     function check(address key, address to, uint256 amount) external view returns (uint8 code) {
         SessionPolicy.Session memory s = _sessions[key];
         if (s.status != SessionPolicy.STATUS_ACTIVE) return SessionPolicy.KEY_NOT_ACTIVE;
@@ -138,13 +139,11 @@ contract AllowanceAccount is BaseAccount {
 
     // ----------------------------------------------------------- validation
 
-    /// @dev Reads only calldata and own storage. No TIMESTAMP here: the time
-    /// bounds travel in validationData and the EntryPoint compares them.
-    /// The hourly cap works the same way: when the counter that pay() keeps is
-    /// full, validAfter moves to the start of the next hour.
+    /// @dev Reads calldata and own storage, writes own storage. No TIMESTAMP
+    /// here: the time bounds travel in validationData and the EntryPoint
+    /// compares them. The hourly cap is counted here too, see _countInNamedHour.
     function _validateSignature(PackedUserOperation calldata userOp, bytes32 userOpHash)
         internal
-        view
         override
         returns (uint256 validationData)
     {
@@ -181,10 +180,47 @@ contract AllowanceAccount is BaseAccount {
         if (amount == 0) revert AmountZero();
         _requireGasWithinCap(userOp, s.maxCostPerOp);
 
+        return _countInNamedHour(s, key, userOp.nonce);
+    }
+
+    /// @dev The hourly cap of an agent key, counted where the deposit is spent.
+    /// The EntryPoint charges for every operation that passes validation,
+    /// whatever happens in execution, so this is the place to count.
+    /// Validation may not read the clock, so the operation names its hour in
+    /// the nonce (SessionPolicy.hourOfNonce) and gets that hour as its time
+    /// bounds. The EntryPoint compares them with the block time and reverts
+    /// the whole handleOps for a wrong hour, which also undoes the write below.
+    /// So a count that stays in storage is always a count of the real hour,
+    /// and the stored hour never runs ahead of the clock.
+    function _countInNamedHour(SessionPolicy.Session storage s, address key, uint256 nonce)
+        private
+        returns (uint256 validationData)
+    {
+        uint64 hour = SessionPolicy.hourOfNonce(nonce);
+        uint256 hourStart = uint256(hour) * SessionPolicy.HOUR;
+        if (hourStart > type(uint48).max) revert NonceHourOutOfRange(hour);
+
+        uint64 counted = s.opsHourIndex;
+        if (hour == counted) {
+            uint32 ops = s.opsCount;
+            if (ops >= s.maxOpsPerHour) revert OpsCapReached(key);
+            s.opsCount = ops + 1;
+        } else if (hour > counted) {
+            // First operation of a new hour. maxOpsPerHour is never zero.
+            s.opsCount = 1;
+            s.opsHourIndex = hour;
+        }
+        // hour < counted: that hour is over, its bounds below are in the past
+        // and the EntryPoint refuses the operation. Nothing to count.
+
         uint48 validAfter = s.validAfter;
-        uint48 locked = SessionPolicy.lockedUntil(s.opsCount, s.maxOpsPerHour, s.opsHourIndex);
-        if (locked > validAfter) validAfter = locked;
-        return _packValidationData(false, s.validUntil, validAfter);
+        uint48 validUntil = s.validUntil;
+        if (hourStart > validAfter) validAfter = uint48(hourStart);
+        uint256 hourEnd = hourStart + SessionPolicy.HOUR - 1;
+        if (hourEnd < validUntil) validUntil = uint48(hourEnd);
+        // validUntil is never zero here, so it cannot read as "no limit". A key
+        // whose life does not meet the hour gets validAfter above validUntil.
+        return _packValidationData(false, validUntil, validAfter);
     }
 
     /// @dev The agent key signs the gas fields itself, and whoever calls handleOps
@@ -231,14 +267,7 @@ contract AllowanceAccount is BaseAccount {
         if (s.status == SessionPolicy.STATUS_REVOKED) revert KeyIsRevoked(key);
         if (amount == 0) revert AmountZero();
 
-        // Every call counts against the hourly cap, whatever its outcome.
-        // Validation keeps a key at its cap out, but it reads the counter before
-        // any execution of the same bundle, so the cap is enforced here as well.
-        uint64 hour = SessionPolicy.hourIndexAt(block.timestamp);
-        uint32 ops = s.opsHourIndex == hour ? s.opsCount : 0;
-        if (ops >= s.maxOpsPerHour) revert OpsCapReached(key);
-        s.opsCount = ops + 1;
-        if (s.opsHourIndex != hour) s.opsHourIndex = hour;
+        // The hourly cap is not touched here: validation has counted this call.
 
         SessionPolicy.Session memory m = s;
         uint8 code = m.evaluate(_allowed[key][m.epoch][to], amount, block.timestamp);
@@ -285,8 +314,9 @@ contract AllowanceAccount is BaseAccount {
 
     /// @notice Give an agent key the right to pay inside the limits.
     /// A key that is still active must be revoked first.
-    /// @param maxOpsPerHour cap of pay() calls per calendar hour, all outcomes
-    /// counted. Zero is refused; type(uint32).max is as good as no cap.
+    /// @param maxOpsPerHour cap of operations of the key per calendar hour, all
+    /// outcomes counted, a pay() that ran out of gas too. Zero is refused;
+    /// type(uint32).max is as good as no cap.
     /// @param maxCostPerOp most wei of the gas deposit one operation of the key
     /// may reserve: its gas limits times its maxFeePerGas. Zero is refused.
     function grantKey(

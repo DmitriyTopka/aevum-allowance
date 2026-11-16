@@ -16,8 +16,8 @@ library SessionPolicy {
     uint8 internal constant RECIPIENT_NOT_ALLOWED = 2;
     uint8 internal constant AMOUNT_EXCEEDS_SINGLE = 3;
     // Codes below are returned only by the off-chain view check().
-    // 4: the key has used all its pay() calls of this hour. On chain the
-    // EntryPoint answers AA22 until the next hour starts.
+    // 4: the key has used all its operations of this hour. On chain validation
+    // reverts with OpsCapReached until the next hour starts.
     uint8 internal constant OPS_CAP = 4;
     uint8 internal constant KEY_NOT_ACTIVE = 5;
     uint8 internal constant KEY_OUT_OF_TIME = 6;
@@ -33,13 +33,13 @@ library SessionPolicy {
         uint128 spentInWindow; // spent in the window `windowIndex`
         uint64 windowIndex; // block.timestamp / window at the last payment
         uint32 window; // window length in seconds
-        uint32 opsCount; // pay() calls executed in the hour `opsHourIndex`, any outcome
+        uint32 opsCount; // operations of the key validated in the hour `opsHourIndex`, any outcome
         uint48 validAfter; // 0 means valid right away
         uint48 validUntil;
         uint32 epoch; // grows by one on every grant
         uint8 status;
-        uint32 maxOpsPerHour; // cap of pay() calls per calendar hour, never zero
-        uint64 opsHourIndex; // block.timestamp / 3600 at the last pay()
+        uint32 maxOpsPerHour; // cap of operations per calendar hour, never zero
+        uint64 opsHourIndex; // the hour the last counted operation named in its nonce
         uint128 maxCostPerOp; // most wei one operation of the key may reserve for gas, never zero
     }
 
@@ -77,19 +77,23 @@ library SessionPolicy {
         return uint64(nowTs / HOUR);
     }
 
-    /// @notice pay() calls already executed in the hour that contains `nowTs`.
+    /// @notice Operations of the key already counted in the hour that contains `nowTs`.
     /// A stored count from an older hour counts as zero.
     function opsAt(Session memory s, uint256 nowTs) internal pure returns (uint32) {
         return hourIndexAt(nowTs) == s.opsHourIndex ? s.opsCount : 0;
     }
 
-    /// @notice Start of the hour after `opsHourIndex` if that hour is used up, else 0.
-    /// Takes no clock on purpose: validation hands the value to the EntryPoint
-    /// as validAfter and the EntryPoint compares it with the block time. A full
-    /// counter of an hour long gone gives a moment in the past, which locks nothing.
-    function lockedUntil(uint32 opsCount, uint32 maxOpsPerHour, uint64 opsHourIndex) internal pure returns (uint48) {
-        if (opsCount < maxOpsPerHour) return 0;
-        return uint48((uint256(opsHourIndex) + 1) * HOUR);
+    /// @notice The hour an agent operation names in its nonce.
+    /// nonce = lane (128 bits) | hour index (64 bits) | sequence (64 bits).
+    /// The upper 192 bits are the nonce key of the EntryPoint, so the hour is
+    /// the low 64 bits of that key and the lane is free for the sender.
+    function hourOfNonce(uint256 nonce) internal pure returns (uint64) {
+        return uint64(nonce >> 64);
+    }
+
+    /// @notice Nonce key of the EntryPoint for an agent operation in `hour` on `lane`.
+    function nonceKey(uint128 lane, uint64 hour) internal pure returns (uint192) {
+        return (uint192(lane) << 64) | hour;
     }
 
     /// @notice Whether `gas` units at `maxFeePerGas` wei each cost more than `cap` wei.

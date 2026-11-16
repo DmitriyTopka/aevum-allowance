@@ -24,7 +24,7 @@ contract GasCapTest is AllowanceBase {
         view
         returns (PackedUserOperation memory op)
     {
-        op = _op(_payCall(agent, payeeA, SMALL), uint192(uint160(agent)));
+        op = _op(_payCall(agent, payeeA, SMALL), uint128(uint160(agent)));
         _setGas(op, verificationGas, callGas, preVerificationGas, maxFee, maxFee);
         return _sign(op, agentPk);
     }
@@ -121,7 +121,7 @@ contract GasCapTest is AllowanceBase {
 
     /// Numbers that would overflow a plain multiplication are refused the same way.
     function test_HugeGasFieldsRejectedWithoutOverflow() public {
-        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint192(uint160(agent)));
+        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint128(uint160(agent)));
         op.accountGasLimits = bytes32(type(uint256).max);
         op.gasFees = bytes32(type(uint256).max);
         op.preVerificationGas = type(uint128).max;
@@ -156,7 +156,7 @@ contract GasCapTest is AllowanceBase {
     // T51
     function test_PaymasterRejected() public {
         uint256 deposit = account.getDeposit();
-        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint192(uint160(agent)));
+        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint128(uint160(agent)));
         _setGas(op, VERIFICATION_GAS, CALL_GAS, PRE_VERIFICATION_GAS, 1 gwei, 1 gwei);
         // Paymaster address, then its two gas limits, as v0.7 packs them.
         op.paymasterAndData = abi.encodePacked(makeAddr("paymaster"), uint128(100_000), uint128(50_000));
@@ -175,7 +175,7 @@ contract GasCapTest is AllowanceBase {
 
     /// A single byte in the paymaster field is enough for a refusal.
     function test_AnyPaymasterDataRejected() public {
-        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint192(uint160(agent)));
+        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint128(uint160(agent)));
         op.paymasterAndData = hex"00";
         op = _sign(op, agentPk);
         bytes32 hash = entryPoint.getUserOpHash(op);
@@ -204,7 +204,7 @@ contract GasCapTest is AllowanceBase {
     /// A stranger who copies an expensive operation gets the plain signature
     /// failure, the same answer as for any other operation of his.
     function test_StrangerGetsSignatureFailureNotGasError() public {
-        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint192(uint160(agent)));
+        PackedUserOperation memory op = _op(_payCall(agent, payeeA, SMALL), uint128(uint160(agent)));
         _setGas(op, VERIFICATION_GAS, CALL_GAS, PRE_VERIFICATION_GAS, 1500 gwei, 1500 gwei);
         assertEq(_validate(_sign(op, strangerPk)), 1);
     }
@@ -253,7 +253,11 @@ contract GasCapTest is AllowanceBase {
 
     /// T35, closed here with an opcode trace. Validation of an agent operation
     /// and of an owner operation, with and without a prefund to pay, runs none
-    /// of the opcodes ERC-7562 bans (OP-011, OP-012), and writes no storage.
+    /// of the opcodes ERC-7562 bans (OP-011, OP-012). An agent operation writes
+    /// storage, the hourly count, and the account never runs DELEGATECALL or
+    /// CALLCODE, so every SSTORE of the account lands in its own storage
+    /// (STO-010). An owner operation writes nothing. Which slots are written is
+    /// checked without a tracer in HourNonce.t.sol.
     /// The trace needs the tracer of forge: run with -vvv, otherwise it is skipped.
     function test_ValidationRunsNoBannedOpcodes() public {
         try vm.startDebugTraceRecording() {}
@@ -282,24 +286,30 @@ contract GasCapTest is AllowanceBase {
             Vm.DebugStep[] memory steps = vm.stopAndReturnDebugTraceRecording();
 
             uint256 own;
+            uint256 stores;
             for (uint256 j = 0; j < steps.length; j++) {
                 if (steps[j].contractAddr != address(account)) continue;
                 own++;
                 uint8 opcode = steps[j].opcode;
+                if (opcode == 0x55) stores++;
                 // BALANCE, ORIGIN, GASPRICE, BLOCKHASH to GASLIMIT, SELFBALANCE to BLOBBASEFEE.
                 bool banned = opcode == 0x31 || opcode == 0x32 || opcode == 0x3a || (opcode >= 0x40 && opcode <= 0x45)
                     || (opcode >= 0x47 && opcode <= 0x4a);
-                // SSTORE, TSTORE, CREATE, CREATE2, INVALID, SELFDESTRUCT.
-                banned = banned || opcode == 0x55 || opcode == 0x5d || opcode == 0xf0 || opcode == 0xf5
-                    || opcode == 0xfe || opcode == 0xff;
+                // TSTORE, CREATE, CREATE2, INVALID, SELFDESTRUCT, and the two calls
+                // that would run foreign code on the storage of the account.
+                banned = banned || opcode == 0x5d || opcode == 0xf0 || opcode == 0xf5 || opcode == 0xfe
+                    || opcode == 0xff || opcode == 0xf2 || opcode == 0xf4;
                 assertFalse(banned, "banned opcode in validation");
                 if (opcode == 0x5a) {
                     // GAS is allowed only right before a call.
                     uint8 next = steps[j + 1].opcode;
-                    assertTrue(next == 0xf1 || next == 0xf4 || next == 0xfa, "GAS not followed by a call");
+                    assertTrue(next == 0xf1 || next == 0xfa, "GAS not followed by a call");
                 }
             }
             assertGt(own, 100, "trace missed the account");
+            // Agent: the count, and the hour on the first operation of the hour. Owner: nothing.
+            if (i % 2 == 0) assertTrue(stores == 1 || stores == 2, "agent validation must write the count");
+            else assertEq(stores, 0, "owner validation wrote storage");
         }
     }
 
@@ -334,7 +344,7 @@ contract GasCapTest is AllowanceBase {
         vm.txGasPrice(baseFee + priorityFee);
 
         PackedUserOperation memory op =
-            _op(_payCall(agentB, toStranger ? notListed : payeeA, SMALL), uint192(uint160(agentB)));
+            _op(_payCall(agentB, toStranger ? notListed : payeeA, SMALL), uint128(uint160(agentB)));
         _setGas(op, verificationGas, callGas, preVerificationGas, maxFee, priorityFee);
         op = _sign(op, agentBPk);
 
