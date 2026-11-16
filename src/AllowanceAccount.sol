@@ -137,6 +137,20 @@ contract AllowanceAccount is BaseAccount {
         return _entryPoint.balanceOf(address(this));
     }
 
+    /// @notice Nonce key an agent operation must carry in the hour that holds
+    /// `timestamp`: lane (128 bits) | timestamp / 3600 (64 bits). Any lane will do.
+    /// The full nonce is entryPoint.getNonce(account, key).
+    function nonceKeyAt(uint256 timestamp, uint128 lane) public pure returns (uint192) {
+        return SessionPolicy.nonceKey(lane, SessionPolicy.hourIndexAt(timestamp));
+    }
+
+    /// @notice Next nonce of an agent operation on `lane` for the hour of the
+    /// latest block. Reads the clock, eth_call only. Close to the turn of an
+    /// hour build the key with nonceKeyAt and the time the operation will land.
+    function agentNonce(uint128 lane) external view returns (uint256) {
+        return _entryPoint.getNonce(address(this), nonceKeyAt(block.timestamp, lane));
+    }
+
     // ----------------------------------------------------------- validation
 
     /// @dev Reads calldata and own storage, writes own storage. No TIMESTAMP
