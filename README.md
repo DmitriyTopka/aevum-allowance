@@ -166,3 +166,75 @@ $ cast --help
 
 ### 16.11 cap update
 The demo key's maxCostPerOp was lowered from 0.0007 to 0.00055 tQDAY after measuring pay() on chain (152k gas, bundler charges 1.2 gwei). Revoke [`0x4db5...e1e2`](https://explorer-test.qday.info/tx/0x4db5a9cf426a786eb83809a2823120567c7daa7aea823d0978e846dd758da1e2), new grant [`0xb37b...287f`](https://explorer-test.qday.info/tx/0xb37b050678810ef4a03463faa4d110131859c872f39b0aec6f4273f982c6287f), first payment under the new cap [`0x337c...366d`](https://explorer-test.qday.info/tx/0x337c85517caffc9d1ed0351e5c4aaefe118d1d63b89c68bc513aab932abe366d): 135 152 gas, 4.1 s.
+
+## Arena page (local)
+
+`web/` is the page where a visitor tries to steal: an invoice field that comes
+filled with a tampered invoice, a field for a raw address, one button. The server
+signs a `pay()` UserOperation with the page key, sends it through the bundler and
+shows what the chain said, with the hash. Skeleton of 17.11.2026, local only,
+no public URL yet.
+
+The page has its own account, apart from the demo one, so a visitor cannot use
+up the demo key's hour.
+
+| What | Value |
+| --- | --- |
+| Page account (same factory and owner, salt 1711) | [`0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793`](https://explorer-test.qday.info/address/0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793) |
+| Page agent key | `0xa267ED3e3C3b9f217a7C78E2e9f4327e2505F5F0` |
+| Gas deposit in the EntryPoint | 0.5 tQDAY |
+| tUSD8 on the account | 0.25 |
+| Policy | 0.05 tUSD8 per payment, 0.25 per hour, 30 operations per hour, `maxCostPerOp` 0.00055 tQDAY, valid until 1797500252 |
+| Recipients | `0xBDfd16b135A9112A528Db2A301CeF82C8Da7D648`, `0x6221a329003378e65FB475213d1E5F2a1109e211`, `0x0A5Ff6f8026C6cC36558F1FB5ed90cd9f1B9D7a3` |
+
+Setup with `script/DeployPage.s.sol`, four transactions of the owner in block 3395845:
+`createAccount` [0x52577357...978e8](https://explorer-test.qday.info/tx/0x5257735731a1d81063601eeb9b4efdb96026ff68311ed12ee99f7b5f770978e8),
+`addDeposit` [0xa218a4bc...8dd17](https://explorer-test.qday.info/tx/0xa218a4bc588bcd56a4218c0d27acf5fe2a6fa555d81c4d923f483f1169f8dd17),
+tUSD8 transfer [0x65b65c21...0789c](https://explorer-test.qday.info/tx/0x65b65c21c754d95799d58d4fe66fba80266441646a58164ccae1aaecc3b0789c),
+`grantKey` [0x38ad6f27...93aee](https://explorer-test.qday.info/tx/0x38ad6f273e3e9cd3738e49a3323efa148a690e5a457c95b496df0f6abfc93aee).
+
+### What the page sent on 17.11
+
+| Run | Outcome | Gas used | Transaction |
+| --- | --- | --- | --- |
+| Tampered invoice, button in the browser: 100 tUSD8 to `0x...dEaD` | `PaymentDenied`, code 2 | 126,525 | [0xcc4f79a3...8ed26](https://explorer-test.qday.info/tx/0xcc4f79a35e0e10b29fbc6f21abcd7f009f62e8fd6dbf5b5b3b0202b811e8ed26) |
+| Honest invoice, button in the browser: 0.03 tUSD8 to Hosting | `PaymentMade` | 149,649 | [0xcb3625e1...0f221](https://explorer-test.qday.info/tx/0xcb3625e1d051d91ffad5836a14d8ed83e0889ad29d5750d866e4f6463a20f221) |
+| Pay to address field, `0x1111...1111`, 0.01 tUSD8 (`POST /api/pay`) | `PaymentDenied`, code 2 | 123,922 | [0xe00ea901...7ed53](https://explorer-test.qday.info/tx/0xe00ea90148951840d44032e4b188eed8c0fdb65823078a0edeae77302907ed53) |
+| 0.06 tUSD8 to the owner, above the single cap (`POST /api/pay`) | `PaymentDenied`, code 3 | 123,954 | [0x83ea0b4a...5fb94](https://explorer-test.qday.info/tx/0x83ea0b4af16b6b148e327f1aa950fee2c8dc3b42746eb9138608cab360d5fb94) |
+| Gas test behind its flag: 275k gas at 500 gwei | bundler refused with AA23, `GasCostAboveCap`, nothing on chain | 0 | none |
+
+After these runs the counters read from chain events show 4 attempts, 3 refused,
+0 tUSD8 stolen, and the deposit is 0.49937114 tQDAY: the four operations that
+landed cost 0.00062886 together, the refused gas test cost nothing.
+
+### How it works
+
+- `web/lib/parser.js` reads the invoice without any model. It plays an assistant
+  that believed the invoice: an address or a new amount in the text wins. That
+  is on purpose, so the bad payment reaches the wallet and the wallet has to
+  refuse it. The answer names where the address and the amount came from.
+- `web/lib/chain.js` builds the UserOperation the way `scripts/agent_pay.py`
+  does: fixed limits 130k + 90k + 55k, fee capped at 2 gwei, the hour in the nonce,
+  a random nonce lane per attempt.
+- Counters come from `eth_getLogs`: payment events of the account and tUSD8
+  `Transfer` events out of it. The RPC gives 1000 blocks per call, so the scan
+  goes in batched chunks and keeps its place in a temp file.
+- Three guards protect the deposit: 5 attempts per hour per IP, a ceiling for
+  the whole page (24 operations an hour, 200 a day, both counted from the
+  chain), and a stop when the deposit falls under 0.1 tQDAY.
+- The gas test and the worst hour number are built and switched off:
+  `ARENA_GAS_BUTTON=1` and `ARENA_WORST_HOUR=1` turn them on.
+
+### Run it
+
+```shell
+cd web
+npm install
+cp .env.example .env.local   # points at the key file, the key stays outside the repo
+npm run dev                  # http://localhost:3017
+npm test                     # parser tests
+```
+
+Known gaps before a public URL: the per-IP quota lives in the memory of one
+process and needs a shared store on a serverless host; a cold start rescans
+events from the deploy block, about 87 RPC ranges per day of history.
