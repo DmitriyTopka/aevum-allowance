@@ -1,0 +1,15 @@
+{
+  "name": "allowance-arena-page",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Arena page for Allowance: paste an invoice, try to steal, the chain answers.",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "viem": "2.58.0"
+  }
+}
