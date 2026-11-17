@@ -36,9 +36,11 @@ export function ipQuota(ip, now = Date.now()) {
 export function ipReserve(ip, now = Date.now()) {
   const quota = ipQuota(ip, now);
   if (quota.waitMinutes) return { quota, token: null };
-  if (hits.size >= MAX_TRACKED) {
+  if (!hits.has(ip) && hits.size >= MAX_TRACKED) {
     for (const [k, v] of hits) if (!v.some((t) => now - t < HOUR)) hits.delete(k);
-    if (hits.size >= MAX_TRACKED) hits.delete(hits.keys().next().value);
+    // Still full of live records: refuse the new IP instead of forgetting
+    // someone else's attempts. Fail closed, the deposit matters more.
+    if (hits.size >= MAX_TRACKED) return { quota: { ...quota, waitMinutes: 60 }, token: null };
   }
   hits.set(ip, [...recent(ip, now), now]);
   return { quota: { ...quota, used: quota.used + 1 }, token: now };

@@ -28,3 +28,12 @@ test("a refund gives the attempt back", () => {
   ipRefund(ip, r.token);
   assert.equal(ipQuota(ip).used, 0);
 });
+
+test("a full table refuses new IPs and keeps everyone's attempts", async () => {
+  const { ipReserve: reserve, ipQuota: look } = await import("../lib/limits.js");
+  const now = Date.now();
+  reserve("keep.me", now);
+  for (let i = 0; i < 6000; i++) reserve(`fill.${i}`, now);
+  assert.equal(look("keep.me", now).used, 1);
+  assert.equal(reserve("late.comer", now).token, null);
+});
