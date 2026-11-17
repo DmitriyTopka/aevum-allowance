@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { clientIp, ipQuota, ipRefund, ipReserve } from "../lib/limits.js";
+import { IP_LIMIT_PER_HOUR } from "../lib/config.js";
+
+test("a typed X-Forwarded-For does not choose the IP", () => {
+  const req = { headers: { "x-forwarded-for": "1.2.3.4" }, socket: { remoteAddress: "9.9.9.9" } };
+  assert.equal(clientIp(req), "9.9.9.9");
+});
+
+test("reserve counts the slot at once, so a burst cannot pass the limit", () => {
+  const ip = "10.0.0.1";
+  const results = Array.from({ length: IP_LIMIT_PER_HOUR + 5 }, () => ipReserve(ip));
+  assert.equal(results.filter((r) => r.token != null).length, IP_LIMIT_PER_HOUR);
+});
+
+test("looking at the quota does not add an entry", () => {
+  const before = ipQuota("10.0.0.2");
+  const again = ipQuota("10.0.0.2");
+  assert.equal(before.used, 0);
+  assert.equal(again.used, 0);
+});
+
+test("a refund gives the attempt back", () => {
+  const ip = "10.0.0.3";
+  const r = ipReserve(ip);
+  assert.equal(ipQuota(ip).used, 1);
+  ipRefund(ip, r.token);
+  assert.equal(ipQuota(ip).used, 0);
+});

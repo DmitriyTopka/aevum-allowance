@@ -2,7 +2,7 @@
 import * as C from "./config.js";
 import { RpcError, paymentEvents, readState, refOf, sendPay } from "./chain.js";
 import { counters } from "./stats.js";
-import { clientIp, ipQuota, ipSpend, pageStop } from "./limits.js";
+import { clientIp, ipRefund, ipReserve, pageStop } from "./limits.js";
 import { bundlerText, denyText, tqday } from "./messages.js";
 import { fromUnits } from "./parser.js";
 import { inTurn } from "./http.js";
@@ -16,20 +16,29 @@ const txUrl = (hash) => `${C.EXPLORER}/tx/${hash}`;
  */
 export async function attempt(req, plan) {
   const ip = clientIp(req);
-  const quota = ipQuota(ip);
-  if (quota.waitMinutes) {
+  // Reserve the slot before any await, so parallel requests cannot all pass.
+  const { quota, token } = ipReserve(ip);
+  if (token == null) {
     return [429, { outcome: "Limited", title: "That was your last attempt for now", text: `Each visitor gets ${quota.limit} attempts an hour, so one person cannot spend the whole gas deposit. Yours come back in ${quota.waitMinutes} min.`, quota }];
   }
 
   return inTurn(async () => {
-    const state = await readState();
-    const tally = await counters(state.recipients);
-    const stop = pageStop(state, tally.opsLastDay);
-    if (stop) return [503, { outcome: "Paused", title: "Not sent", text: stop.text, reason: stop.reason, quota }];
-
-    const { to, amount, feeOverride, parsed } = plan(state);
-    ipSpend(ip);
-    const used = { ...quota, used: quota.used + 1 };
+    let state, to, amount, feeOverride, parsed;
+    try {
+      state = await readState();
+      const tally = await counters(state.recipients);
+      const stop = pageStop(state, tally.opsLastDay);
+      if (stop) {
+        ipRefund(ip, token);
+        return [503, { outcome: "Paused", title: "Not sent", text: stop.text, reason: stop.reason, quota: { ...quota, used: quota.used - 1 } }];
+      }
+      ({ to, amount, feeOverride, parsed } = plan(state));
+    } catch (e) {
+      // Nothing was sent, so the visitor keeps the attempt.
+      ipRefund(ip, token);
+      throw e;
+    }
+    const used = quota;
     const shown = parsed ? { to, amount: fromUnits(amount), toSource: parsed.toSource, amountSource: parsed.amountSource, warnings: parsed.warnings } : { to, amount: fromUnits(amount) };
 
     let sent;

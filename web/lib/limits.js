@@ -7,21 +7,51 @@ import * as C from "./config.js";
 // ceiling and the deposit stop below read the chain and hold either way.
 const hits = new Map();
 
+// The left-most X-Forwarded-For entry is whatever the client typed, so it is
+// never trusted. On Vercel the platform sets x-vercel-forwarded-for and
+// x-real-ip itself; anywhere else the socket address is the only honest one.
 export function clientIp(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return forwarded || req.socket?.remoteAddress || "unknown";
+  const fromPlatform = String(req.headers["x-vercel-forwarded-for"] || req.headers["x-real-ip"] || "").split(",")[0].trim();
+  if (fromPlatform && process.env.VERCEL) return fromPlatform;
+  return req.socket?.remoteAddress || "unknown";
 }
 
+const HOUR = 3_600_000;
+const MAX_TRACKED = 5000;
+
+function recent(ip, now) {
+  return (hits.get(ip) || []).filter((t) => now - t < HOUR);
+}
+
+// Read only: looking at the quota never adds an entry to the map.
 export function ipQuota(ip, now = Date.now()) {
-  const fresh = (hits.get(ip) || []).filter((t) => now - t < 3_600_000);
-  hits.set(ip, fresh);
-  const waitMinutes = fresh.length >= C.IP_LIMIT_PER_HOUR ? Math.ceil((3_600_000 - (now - fresh[0])) / 60_000) : 0;
+  const fresh = recent(ip, now);
+  const waitMinutes = fresh.length >= C.IP_LIMIT_PER_HOUR ? Math.ceil((HOUR - (now - fresh[0])) / 60_000) : 0;
   return { used: fresh.length, limit: C.IP_LIMIT_PER_HOUR, waitMinutes };
 }
 
-export function ipSpend(ip, now = Date.now()) {
-  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < 3_600_000)) hits.delete(k);
-  hits.set(ip, [...(hits.get(ip) || []), now]);
+// Check and take one slot in the same synchronous step, so two requests from
+// one IP cannot both pass the check before either is counted. Returns the
+// quota and, when a slot was taken, a token to give it back with ipRefund.
+export function ipReserve(ip, now = Date.now()) {
+  const quota = ipQuota(ip, now);
+  if (quota.waitMinutes) return { quota, token: null };
+  if (hits.size >= MAX_TRACKED) {
+    for (const [k, v] of hits) if (!v.some((t) => now - t < HOUR)) hits.delete(k);
+    if (hits.size >= MAX_TRACKED) hits.delete(hits.keys().next().value);
+  }
+  hits.set(ip, [...recent(ip, now), now]);
+  return { quota: { ...quota, used: quota.used + 1 }, token: now };
+}
+
+// Give a slot back when nothing was sent (page paused, invoice not parsed).
+export function ipRefund(ip, token) {
+  if (token == null) return;
+  const list = hits.get(ip) || [];
+  const i = list.indexOf(token);
+  if (i >= 0) list.splice(i, 1);
+  if (list.length) hits.set(ip, list);
+  else hits.delete(ip);
 }
 
 /**
