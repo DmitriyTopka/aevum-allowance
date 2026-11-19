@@ -77,7 +77,7 @@ export async function counters(recipients) {
   const latest = await running;
   const allowed = new Set(recipients.map((a) => a.toLowerCase()));
   const count = (name) => scan.payments.filter((p) => p.name === name).length;
-  const stolen = scan.transfers.filter((t) => !allowed.has(t.to.toLowerCase())).reduce((sum, t) => sum + BigInt(t.amount), 0n);
+  const lost = scan.transfers.filter((t) => !allowed.has(t.to.toLowerCase())).reduce((sum, t) => sum + BigInt(t.amount), 0n);
   // Blocks come about once a second, good enough for a 24 hour ceiling.
   const dayAgo = latest - 86_400;
   return {
@@ -85,7 +85,7 @@ export async function counters(recipients) {
     paid: count("PaymentMade"),
     refused: count("PaymentDenied"),
     failed: count("PaymentFailed"),
-    stolen,
+    lost,
     opsLastDay: scan.payments.filter((p) => p.block > dayAgo).length,
     recent: scan.payments.slice(-6).reverse(),
     scannedTo: latest,

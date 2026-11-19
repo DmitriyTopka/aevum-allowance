@@ -31,7 +31,7 @@ async function build() {
       refused: tally.refused,
       paid: tally.paid,
       failed: tally.failed,
-      stolen: fromUnits(tally.stolen),
+      lost: fromUnits(tally.lost),
       scannedTo: tally.scannedTo,
     },
     recent: tally.recent.map((p) => ({ name: p.name, to: p.to, amount: fromUnits(BigInt(p.amount)), code: p.code, tx: p.tx })),
