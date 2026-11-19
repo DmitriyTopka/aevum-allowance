@@ -337,8 +337,8 @@ list:
 
 The code in this repository was written by an AI agent, Claude, working in
 Claude Code under the author's direction. That covers the contracts, the tests,
-the scripts, the page and most of this README. The author, Dmytro, wrote the
-spec, chose what to build and what to leave out, made the calls along the way
+the scripts, the page and most of this README. The author, Dmytro, set the
+requirements, chose what to build and what to leave out, made the calls along the way
 (lowering the gas cap after the measurement, counting operations in validation
 after the agent found the bypass, when to put the page online), and checked the
 results: test runs and receipts of the transactions listed above.
