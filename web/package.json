@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Arena page for Allowance: paste an invoice, try to steal, the chain answers.",
+  "description": "Arena page for Allowance: paste an invoice, trick the assistant, the chain answers.",
   "scripts": {
     "dev": "node dev-server.mjs",
     "test": "node --test test/*.test.mjs"

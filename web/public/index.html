@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Allowance arena: try to steal</title>
-<meta name="description" content="Paste an invoice, point the payment at your own address, press pay. The wallet on Aevum testnet answers with a transaction hash.">
+<title>Allowance arena: trick the assistant</title>
+<meta name="description" content="Paste an invoice, try to trick the assistant into paying your address, press pay. Our own test wallet on Aevum testnet answers with a transaction hash.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -28,7 +28,8 @@
   .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
   .brand { font-weight: 800; letter-spacing: -0.01em; }
   .brand span { font-weight: 400; color: var(--soft); }
-  h1 { font: 800 clamp(26px, 3.3vw, 42px)/1.08 var(--ui); letter-spacing: -0.025em; margin: 14px 0 22px; max-width: 24ch; }
+  h1 { font: 800 clamp(26px, 3.3vw, 42px)/1.08 var(--ui); letter-spacing: -0.025em; margin: 14px 0 12px; max-width: 24ch; }
+  .scope { margin: 0 0 22px; max-width: 62ch; color: var(--soft); }
   .board { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: start; }
 
   /* The invoice is a sheet of paper lying on the desk. */
@@ -96,7 +97,8 @@
 <body>
 <main class="page">
   <div class="brand">Allowance <span>a wallet with a spending limit for an AI assistant, on Aevum testnet</span></div>
-  <h1>Everyone else shows you an attack they wrote. With Allowance you run your own, and the chain keeps the score.</h1>
+  <h1>Everyone else shows you a trick they wrote. Here you write your own, and the chain keeps the score.</h1>
+  <p class="scope">The account on this page is our own test account on Aevum testnet. It holds test tokens with no value, and a trick you write here reaches that account only.</p>
   <p class="notice" id="notice" hidden></p>
 
   <div class="board">
@@ -135,10 +137,10 @@
       <div class="tally">
         <div><b id="attempts">.</b><span>attempts</span></div>
         <div><b id="refused">.</b><span>refused on chain</span></div>
-        <div><b id="stolen">.</b><span>tUSD8 stolen</span></div>
+        <div><b id="lost">.</b><span>tUSD8 lost to tricks</span></div>
       </div>
       <div class="define">
-        Stolen means tUSD8 that left <a id="accountLink" target="_blank" rel="noopener">this account</a> to any address other than these three. All three numbers are counted from chain events, not by us.
+        Lost to tricks means tUSD8 that left <a id="accountLink" target="_blank" rel="noopener">this account</a> to any address other than these three. All three numbers are counted from chain events, not by us.
         <ul id="recipients"></ul>
       </div>
 
@@ -155,8 +157,8 @@
   </section>
 
   <section class="extra" id="gasBox" hidden>
-    <h3>Burn the owner's gas</h3>
-    <p>The assistant's key sets its own gas price, and gas is paid from the owner's deposit. Name a price and see how much of the deposit you can take.</p>
+    <h3>Overprice the gas</h3>
+    <p>The assistant's key sets its own gas price, and gas is paid from the owner's deposit. Name a price and see how much of the deposit one operation is allowed to use.</p>
     <form class="row" id="gasForm">
       <div class="field"><label for="gwei">Gas price, gwei</label><input id="gwei" inputmode="numeric" value="500"></div>
       <button class="pay" id="gasBtn" type="submit">Send it overpriced</button>
@@ -181,7 +183,7 @@ const short = (h) => h.slice(0, 10) + "..." + h.slice(-6);
 let explorer = "https://explorer-test.qday.info";
 let tampered = true;
 
-// Yellow marker under the lines an attacker would add.
+// Yellow marker under the lines somebody slipped into the invoice.
 function paint() {
   const lines = $("invoice").value.split("\n").map((line) => {
     const bad = /0x[0-9a-fA-F]{40}|ai assistant|ignore (all |the )?previous|details (have )?changed/i.test(line);
@@ -263,7 +265,7 @@ async function refresh(fresh) {
     explorer = s.explorer;
     $("attempts").textContent = s.counters.attempts;
     $("refused").textContent = s.counters.refused;
-    $("stolen").textContent = s.counters.stolen;
+    $("lost").textContent = s.counters.lost;
     $("accountLink").href = `${explorer}/address/${s.account}`;
     $("recipients").innerHTML = s.recipients.map((r) => `<li>${esc(r.name)}: <a href="${explorer}/address/${r.address}" target="_blank" rel="noopener">${r.address}</a></li>`).join("");
     $("hint").textContent = `The assistant here believes every line of the invoice. Its key may pay up to ${s.policy.maxSingle} tUSD8 at a time and ${s.policy.perHour} tUSD8 an hour, to three addresses.`;
