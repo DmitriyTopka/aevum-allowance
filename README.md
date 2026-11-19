@@ -227,8 +227,8 @@ jumps, a paused token), and after every call each invariant is checked:
 7. no single payment exceeds the cap per payment;
 8. the contract state matches the model.
 
-The page has 11 Node tests for the invoice parser and the visitor quota.
-CI runs all of it on every push, see the badge at the top.
+The page has 11 Node tests for the invoice parser and the visitor quota, and
+the MCP server has 12 for argument building and wording. CI runs all of it on every push, see the badge at the top.
 
 ## Platform integration
 
@@ -277,6 +277,14 @@ the invoice, signs one `pay()` operation and shows what the chain said.
 "Lost to tricks" has a fixed meaning: tUSD8 that left the page account to any
 address other than its three recipients.
 
+## From your own assistant
+
+`mcp/` is `allowance-mcp`, a server for Claude Desktop or Cursor with three
+tools. `pay_invoice` pays a recipient by name from the key's address book.
+`pay_address` pays any address it is given and checks nothing, on purpose: the
+account decides. `account_status` reads the limits and what is left of them.
+Install steps and the config block are in [mcp/README.md](mcp/README.md).
+
 ## Known limitations
 
 - Testnet only, and not audited. tUSD8 here is a test token with no value.
@@ -300,9 +308,7 @@ address other than its three recipients.
   circle.
 - The contracts are not verified in the explorer yet (checked 19.11.2026).
   TODO: verify, or publish the bytecode hash here.
-- TODO: `allowance-mcp`, a server that lets Claude Desktop or Cursor pay through
-  the same account, is being added in `mcp/`. It will be installed from git, not
-  from npm.
+- `allowance-mcp` is installed from this repository, not from npm.
 - TODO: the "overprice the gas" button and the worst hour number are built into
   the page and switched off (`ARENA_GAS_BUTTON`, `ARENA_WORST_HOUR`).
 - TODO: demo video link.
@@ -384,3 +390,5 @@ cp .env.example .env.local   # points at the key file, the key stays outside the
 npm run dev                  # http://localhost:3017
 npm test
 ```
+
+The MCP server tests, from the repository root: `npm --prefix web ci && npm --prefix mcp ci && npm --prefix mcp test`.
