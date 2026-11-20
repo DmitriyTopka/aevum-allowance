@@ -41,7 +41,7 @@ export class RpcError extends Error {
 }
 
 async function post(url, body) {
-  // The bundler answers 403 without a user-agent.
+  // The bundler answers 403 to some default user-agents (Python urllib), so name ours.
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", "user-agent": "allowance-page/0.1" },
