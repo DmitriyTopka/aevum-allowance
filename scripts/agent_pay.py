@@ -49,7 +49,7 @@ class RpcError(Exception):
 
 def rpc(url, method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    # The bundler answers 403 without a user-agent.
+    # The bundler answers 403 to the default Python-urllib user-agent, so set our own.
     req = urllib.request.Request(url, body, {"content-type": "application/json", "user-agent": "allowance-script/0.1"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
