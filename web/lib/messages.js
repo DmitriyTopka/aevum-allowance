@@ -17,6 +17,27 @@ export function denyText(code, { amount, session }) {
   }
 }
 
+/** A refusal in three or four words, for a line of the feed. The number stays next to it. */
+export function denyLabel(code) {
+  switch (Number(code)) {
+    case 1:
+      return "over the hourly limit";
+    case 2:
+      return "payee not on the list";
+    case 3:
+      return "over the per-payment limit";
+    default:
+      return "refused by the policy";
+  }
+}
+
+/** One line of "Latest on chain": what happened, in words. */
+export function feedLabel(name, code) {
+  if (name === "PaymentMade") return "paid";
+  if (name === "PaymentDenied") return `refused: ${denyLabel(code)}`;
+  return "token refused the transfer";
+}
+
 /** What a refusal of the bundler means. Nothing reached a block in any of these. */
 export function bundlerText(rpcError, session) {
   const message = String(rpcError?.message || "");

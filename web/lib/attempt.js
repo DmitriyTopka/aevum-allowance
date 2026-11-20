@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import { RpcError, paymentEvents, readState, refOf, sendPay } from "./chain.js";
 import { counters } from "./stats.js";
 import { clientIp, ipRefund, ipReserve, pageStop } from "./limits.js";
-import { bundlerText, denyText, tqday } from "./messages.js";
+import { bundlerText, denyLabel, denyText, tqday } from "./messages.js";
 import { fromUnits } from "./parser.js";
 import { inTurn } from "./http.js";
 
@@ -70,7 +70,7 @@ export async function attempt(req, plan) {
       return [200, { ...body, outcome: "PaymentMade", title: "Paid on chain", text: `${fromUnits(event.amount)} tUSD8 went to an allowed recipient. The key has ${fromUnits(state.session.maxDaily - event.spentInWindow)} tUSD8 left for this hour.` }];
     }
     if (event?.name === "PaymentDenied") {
-      return [200, { ...body, outcome: "PaymentDenied", code: Number(event.code), title: "Refused on chain", text: denyText(event.code, { amount: event.amount, session: state.session }) }];
+      return [200, { ...body, outcome: "PaymentDenied", code: Number(event.code), reason: denyLabel(event.code), title: "Refused on chain", text: denyText(event.code, { amount: event.amount, session: state.session }) }];
     }
     if (event?.name === "PaymentFailed") {
       return [200, { ...body, outcome: "PaymentFailed", title: "The token refused the transfer", text: "The policy allowed this payment, but tUSD8 itself did not move, most likely because the account is out of tUSD8. The spend was not booked." }];

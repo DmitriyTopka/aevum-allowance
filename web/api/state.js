@@ -4,7 +4,7 @@ import { readState } from "../lib/chain.js";
 import { counters } from "../lib/stats.js";
 import { clientIp, ipQuota, pageStop } from "../lib/limits.js";
 import { fromUnits } from "../lib/parser.js";
-import { tqday } from "../lib/messages.js";
+import { feedLabel, tqday } from "../lib/messages.js";
 import { send } from "../lib/http.js";
 
 let cached = { at: 0, body: null };
@@ -34,7 +34,7 @@ async function build() {
       lost: fromUnits(tally.lost),
       scannedTo: tally.scannedTo,
     },
-    recent: tally.recent.map((p) => ({ name: p.name, to: p.to, amount: fromUnits(BigInt(p.amount)), code: p.code, tx: p.tx })),
+    recent: tally.recent.map((p) => ({ name: p.name, to: p.to, amount: fromUnits(BigInt(p.amount)), code: p.code, label: feedLabel(p.name, p.code), tx: p.tx })),
     balance: fromUnits(state.balance),
     paused: stop ? { reason: stop.reason, text: stop.text } : null,
     flags: C.FLAGS,
