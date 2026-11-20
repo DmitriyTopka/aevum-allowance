@@ -227,7 +227,8 @@ jumps, a paused token), and after every call each invariant is checked:
 7. no single payment exceeds the cap per payment;
 8. the contract state matches the model.
 
-The page has 11 Node tests for the invoice parser and the visitor quota, and
+The page has 15 Node tests for the invoice parser, the visitor quota and the
+wording of refusals, and
 the MCP server has 12 for argument building and wording. CI runs all of it on every push, see the badge at the top.
 
 ## Platform integration
@@ -244,9 +245,10 @@ What of Aevum and QDay the project uses, and where:
   an `eth_sendUserOperation`, followed by `eth_getUserOperationReceipt`. The
   priority fee comes from `rundler_maxPriorityFeePerGas`. Code:
   `scripts/agent_pay.py` and `web/lib/chain.js`. Things we learned the hard way:
-  the bundler answers 403 without a User-Agent header, it accepts a storage
-  write in validation and time bounds inside one hour, and it asks about
-  1.2 gwei of priority fee while the base fee is 7 wei.
+  the bundler answers 403 to the default User-Agent of Python's urllib, it
+  accepts a storage write in validation and time bounds inside one hour, and it
+  asks about 1 gwei of priority fee while the base fee is 7 wei. Details are in
+  the feedback section below.
 - **tUSD8** at `0x456569838f1d43009A91ebA4263147Afd7233483`. It is the only
   asset an assistant key can move. The token address is fixed in the account at
   deployment and `pay` makes exactly one `transfer`.
@@ -256,6 +258,107 @@ What of Aevum and QDay the project uses, and where:
 
 There was no ERC-4337 v0.7 account factory on the testnet when we started, so
 `AllowanceFactory` is deployed by us.
+
+## Developer feedback for QDay
+
+Notes from building on Aevum testnet between 16 and 20 November 2026. Nothing
+here stopped us. Each note cost somewhere between ten minutes and an evening,
+and a line in the docs would save the next team that time. All six were checked
+again on 20.11.2026 with the commands shown.
+
+**1. The bundler answers 403 to Python's standard HTTP client.**
+`urllib.request` introduces itself as `Python-urllib/3.x`, and
+`https://bundler.qday.info` returns 403 for that name. Our first script failed
+on its first call, and we looked for the mistake in the request body before we
+looked at the headers. curl, Node `fetch` and python-requests pass. A request
+with no User-Agent at all passes too, so the filter is on this one name. A
+plain GET is 403 for everyone.
+
+```sh
+curl -s -o /dev/null -w "%{http_code}\n" -A "Python-urllib/3.12" \
+  -H "content-type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"eth_supportedEntryPoints","params":[]}' \
+  https://bundler.qday.info
+# 403. Without the -A line the same call prints 200.
+```
+
+What we did: the scripts and the page send their own User-Agent
+(`scripts/agent_pay.py`, `web/lib/chain.js`). Two smaller things on the same
+page of the wiki: the ERC-4337 guide gives `bundler.qday.io` as the mainnet
+hostname and says the Aevum endpoint will be published, and it names Alto as
+the bundler, while this endpoint answers `rundler_maxPriorityFeePerGas`.
+
+**2. No account factory for EntryPoint v0.7.** The EntryPoint is deployed at
+its usual address. The SimpleAccount factory that normally comes with it is
+not:
+
+```sh
+cast code 0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985 --rpc-url https://rpc-test.qday.info
+# 0x
+```
+
+What we did: we needed our own account anyway, so we deployed
+`AllowanceFactory` at `0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234`. A team that
+only wants to send a first UserOperation has to deploy a factory before it can
+try the bundler. One published factory address would remove that step.
+
+**3. The explorer could not verify contracts in the first days, and now it
+can.** On 09.11.2026 the verifier config listed no Solidity compilers and the
+counters showed 0 verified contracts out of 376. The first verified contract in
+the explorer's list is dated 18.11.2026. Today the config lists 97 compiler
+versions and the counters show 25 verified out of 854.
+
+```sh
+curl -s -A "Mozilla/5.0" https://explorer-test.qday.info/api/v2/smart-contracts/counters
+curl -s -A "Mozilla/5.0" https://explorer-test.qday.info/api/v2/smart-contracts/verification/config
+```
+
+What we did: we planned around it, with the source in this repository and the
+addresses in the table above. Our contracts are still unverified. That is now
+our job, not the explorer's. A note in the wiki on the day the verifier came up
+would have told us to go back and do it.
+
+**4. `eth_getLogs` takes at most 1000 blocks.** A wider range returns
+`block range too large, max range: 1000`. A block comes about once a second, so
+a day of history is 87 calls.
+
+```sh
+cast rpc eth_getLogs '{"address":"0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793","fromBlock":"0x33d0c5","toBlock":"0x33d4ae"}' \
+  --rpc-url https://rpc-test.qday.info
+```
+
+What we did: `web/lib/stats.js` walks in chunks of 1000 blocks, sends 25 ranges
+in one JSON-RPC batch and remembers where it stopped. The limit is reasonable.
+It is just not written down anywhere we could find.
+
+**5. Gas is priced by the priority fee alone.** The base fee in a block is
+7 wei. `rundler_maxPriorityFeePerGas` on the bundler returns 1.000000009 gwei
+today, and our operations from 16.11.2026 were mined at 1.2 gwei, for example
+[0x3175435b...18196](https://explorer-test.qday.info/tx/0x3175435b5044bd10df56fffe82576e801099608828263c25af21407371e18196).
+A wallet that prices an operation from the base fee will be off by eight orders
+of magnitude.
+
+```sh
+cast block latest --field baseFeePerGas --rpc-url https://rpc-test.qday.info
+cast rpc rundler_maxPriorityFeePerGas --rpc-url https://bundler.qday.info
+```
+
+What we did: we ask the bundler for the priority fee before every operation and
+cap the total at 2 gwei. The account has its own cap, `maxCostPerOp`, so a key
+cannot burn the deposit by naming a high price. We did not test whether the
+bundler takes an operation priced lower than its own number.
+
+**6. The faucet wants a mainnet balance.** `https://faucet.qday.info/gasapi/info`
+has `eligibility.enabled: true` with `ethMinWei` 0.0001 ETH and
+`stableMinUnits` 1 USDC or USDT on Ethereum mainnet. An address made for the
+testnet gets nothing. The faucet's own FAQ explains why, it keeps bots out, so
+this one is documented. The cost is that a clean deployer key, which is what
+you want for a public demo, cannot be funded directly.
+
+What we did: we claimed with another address of ours that has a little ETH on
+mainnet and sent the test tokens on to the owner of the accounts. The same rule
+in the wiki's getting started page would reach people before they make a fresh
+key.
 
 ## The arena page
 
