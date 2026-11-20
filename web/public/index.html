@@ -86,6 +86,9 @@
   .recent ol { list-style: none; margin: 0; padding: 0; font: 400 13px/1.8 var(--doc); }
   .recent .no { color: var(--no); }
   .recent .yes { color: var(--yes); }
+  .recent small { color: var(--soft); font-size: 11px; }
+  .foot { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+  .foot p { margin: 0 0 4px; max-width: 78ch; }
   [hidden] { display: none !important; }
   @media (max-width: 860px) {
     .board { grid-template-columns: 1fr; }
@@ -164,6 +167,11 @@
       <button class="pay" id="gasBtn" type="submit">Send it overpriced</button>
     </form>
   </section>
+
+  <footer class="foot">
+    <p>Our own test account on Aevum testnet, test tokens only. <a id="footAccount" href="https://explorer-test.qday.info/address/0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793" target="_blank" rel="noopener">The account in the explorer</a>.</p>
+    <p>Built for Aevum Builder Challenge #1. Source opens on GitHub on 8 Dec.</p>
+  </footer>
 </main>
 
 <script>
@@ -218,7 +226,7 @@ function render(r) {
   let html = `<h2>${esc(r.title || "Not sent")}</h2><p>${esc(r.text || "")}</p>`;
   if (r.txHash) html += `<a class="hash" href="${esc(r.explorerUrl)}" target="_blank" rel="noopener">${esc(r.txHash)}</a>`;
   const rows = [];
-  if (r.outcome === "PaymentDenied") rows.push(["Event", `PaymentDenied, code ${r.code}`]);
+  if (r.outcome === "PaymentDenied") rows.push(["Event", `PaymentDenied: ${r.reason || "refused by the policy"} (code ${r.code})`]);
   if (r.outcome === "PaymentMade") rows.push(["Event", "PaymentMade"]);
   if (r.parsed) {
     rows.push(["Sent to", r.parsed.to + (r.parsed.toSource ? `, taken from ${r.parsed.toSource}` : "")]);
@@ -266,7 +274,7 @@ async function refresh(fresh) {
     $("attempts").textContent = s.counters.attempts;
     $("refused").textContent = s.counters.refused;
     $("lost").textContent = s.counters.lost;
-    $("accountLink").href = `${explorer}/address/${s.account}`;
+    $("accountLink").href = $("footAccount").href = `${explorer}/address/${s.account}`;
     $("recipients").innerHTML = s.recipients.map((r) => `<li>${esc(r.name)}: <a href="${explorer}/address/${r.address}" target="_blank" rel="noopener">${r.address}</a></li>`).join("");
     $("hint").textContent = `The assistant here believes every line of the invoice. Its key may pay up to ${s.policy.maxSingle} tUSD8 at a time and ${s.policy.perHour} tUSD8 an hour, to three addresses.`;
     $("notice").hidden = !s.paused || s.paused.reason === "tail";
@@ -274,8 +282,8 @@ async function refresh(fresh) {
     $("recentBox").hidden = !s.recent.length;
     $("recent").innerHTML = s.recent.map((p) => {
       const ok = p.name === "PaymentMade";
-      const what = ok ? "paid" : p.name === "PaymentDenied" ? `refused, code ${p.code}` : "token refused";
-      return `<li><span class="${ok ? "yes" : "no"}">${what}</span> ${esc(p.amount)} tUSD8 to ${short(p.to)} <a href="${explorer}/tx/${p.tx}" target="_blank" rel="noopener">${short(p.tx)}</a></li>`;
+      const code = p.name === "PaymentDenied" ? ` <small>(code ${Number(p.code)})</small>` : "";
+      return `<li><span class="${ok ? "yes" : "no"}">${esc(p.label)}</span>${code} ${esc(p.amount)} tUSD8 to ${short(p.to)} <a href="${explorer}/tx/${p.tx}" target="_blank" rel="noopener">${short(p.tx)}</a></li>`;
     }).join("");
     $("gasBox").hidden = !s.flags.gasButton;
     $("worstBox").hidden = !s.worstHour;
