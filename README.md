@@ -138,16 +138,18 @@ took 152,252 gas, the estimate had been 230k.
 ## On chain
 
 Aevum testnet, chain 44005, RPC `https://rpc-test.qday.info`, explorer
-`https://explorer-test.qday.info`.
+`https://explorer-test.qday.info`. The factory and both accounts are verified
+in the explorer, so the code tab of each link below shows the source in this
+repository.
 
 | What | Address |
 | --- | --- |
 | EntryPoint v0.7 | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` |
 | tUSD8 (6 decimals) | `0x456569838f1d43009A91ebA4263147Afd7233483` |
-| AllowanceFactory | [`0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234`](https://explorer-test.qday.info/address/0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234) |
-| Demo account (salt 0) | [`0x16553B26Be191119014E7cA310f9551701eD1cF5`](https://explorer-test.qday.info/address/0x16553B26Be191119014E7cA310f9551701eD1cF5) |
+| AllowanceFactory | [`0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234`](https://explorer-test.qday.info/address/0x70081bEd49C0b0fdD7fBC9a835C4d66Cd1447234?tab=contract) |
+| Demo account (salt 0) | [`0x16553B26Be191119014E7cA310f9551701eD1cF5`](https://explorer-test.qday.info/address/0x16553B26Be191119014E7cA310f9551701eD1cF5?tab=contract) |
 | Demo assistant key | `0xA66750EA13Ebd20dD03ED31736125Bd249FB62af` |
-| Page account (salt 1711) | [`0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793`](https://explorer-test.qday.info/address/0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793) |
+| Page account (salt 1711) | [`0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793`](https://explorer-test.qday.info/address/0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793?tab=contract) |
 | Page assistant key | `0xa267ED3e3C3b9f217a7C78E2e9f4327e2505F5F0` |
 | Owner of both accounts | `0xBDfd16b135A9112A528Db2A301CeF82C8Da7D648` |
 
@@ -319,9 +321,16 @@ curl -s -A "Mozilla/5.0" https://explorer-test.qday.info/api/v2/smart-contracts/
 ```
 
 What we did: we planned around it, with the source in this repository and the
-addresses in the table above. Our contracts are still unverified. That is now
-our job, not the explorer's. A note in the wiki on the day the verifier came up
-would have told us to go back and do it.
+addresses in the table above, and verified our three contracts on 22.11.2026
+once we noticed the verifier was up. A note in the wiki on the day it came up
+would have told us sooner.
+
+Two things that worked, for the next team: `forge verify-contract --verifier
+blockscout --verifier-url https://explorer-test.qday.info/api/` passes with
+solc 0.8.23. A second account with the same bytecode shows up only as a
+"verified twin"; `forge` then skips it as already verified, and posting the
+standard JSON input to `/api/v2/smart-contracts/<address>/verification/via/standard-input`
+verifies it in its own right.
 
 **4. `eth_getLogs` takes at most 1000 blocks.** A wider range returns
 `block range too large, max range: 1000`. A block comes about once a second, so
@@ -414,8 +423,6 @@ Install steps and the config block are in [mcp/README.md](mcp/README.md).
   the page, but it is not a real assistant.
 - The recipients are three addresses we control, so honest payments go in a
   circle.
-- The contracts are not verified in the explorer yet (checked 19.11.2026).
-  TODO: verify, or publish the bytecode hash here.
 - `allowance-mcp` is installed from this repository, not from npm.
 - TODO: the "overprice the gas" button and the worst hour number are built into
   the page and switched off (`ARENA_GAS_BUTTON`, `ARENA_WORST_HOUR`).
