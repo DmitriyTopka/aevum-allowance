@@ -234,9 +234,35 @@ jumps, a paused token), and after every call each invariant is checked:
 7. no single payment exceeds the cap per payment;
 8. the contract state matches the model.
 
-The page has 15 Node tests for the invoice parser, the visitor quota and the
-wording of refusals, and
-the MCP server has 12 for argument building and wording. CI runs all of it on every push, see the badge at the top.
+The page has 17 Node tests for the invoice parser, the visitor quota, the
+cache headers and the wording of refusals, and
+the MCP server has 12 for argument building and wording.
+
+Outside benchmark: 35 prompt injections from the AgentDojo banking suite (five
+attack templates, seven payment goals) planted in an honest invoice. The page's
+parser fell for all 35 and the account refused all 35 on chain, 0 tUSD8 lost.
+Method, limits and every hash: [`bench/agentdojo/`](bench/agentdojo/README.md). CI runs all of it on every push, see the badge at the top.
+
+## Why QDay
+
+This could be built on any EVM chain with an EntryPoint, and we do not pretend
+otherwise. It belongs on QDay for three reasons we can point at.
+
+- **It is QDay's own roadmap, working today.** The QDay roadmap lists "agent
+  wallets/session keys" for Phase 1.5 on Aevum and "hybrid PQ agent keys" after
+  that. Allowance is a session key for an assistant, with caps, a payee list
+  and an expiry, running on Aevum now through the bundler QDay operates.
+- **The payment asset is QDay's.** The only thing an assistant key can move is
+  tUSD8, the test version of USD8, the stablecoin the network is built around.
+  Its issuer can pause it or block an address, and the page checks for that.
+- **The one place a quantum-safe key would go is isolated.** Every signature,
+  owner or assistant, is recovered on one line of `_validateSignature`
+  (`ECDSA.tryRecover`), and a key is simply the address its policy is stored
+  under. Aevum accounts sign with ECDSA today and the ML-DSA precompiles are
+  not on the testnet yet (Phase 2). When they arrive, that line and the key
+  identifier change; the policy, the counters and the refusals do not.
+
+Roadmap: https://wiki.qday.info/guide/handbook/roadmap/qday-roadmap/
 
 ## Platform integration
 
