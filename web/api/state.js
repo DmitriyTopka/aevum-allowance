@@ -51,12 +51,20 @@ async function build() {
   return body;
 }
 
+// The plain URL is the same for every visitor, so the CDN may keep it for a few
+// seconds and serve a stale copy while it refreshes: a cold function then never
+// makes a visitor wait. ?fresh=1 (asked right after a payment) skips every
+// cache and also carries the caller's own IP quota.
+export const SHARED_CACHE = "public, max-age=0, s-maxage=10, stale-while-revalidate=300";
+
 export default async function handler(req, res) {
   try {
-    if (!cached.body || Date.now() - cached.at > 4000 || req.url?.includes("fresh=1")) {
+    const fresh = Boolean(req.url?.includes("fresh=1"));
+    if (!cached.body || Date.now() - cached.at > 4000 || fresh) {
       cached = { at: Date.now(), body: await build() };
     }
-    send(res, 200, { ...cached.body, quota: ipQuota(clientIp(req)) });
+    if (fresh) return send(res, 200, { ...cached.body, quota: ipQuota(clientIp(req)) });
+    send(res, 200, cached.body, SHARED_CACHE);
   } catch (e) {
     console.error("state failed:", e?.message);
     send(res, 502, { outcome: "Error", text: "The Aevum RPC did not answer. The counters will be back when it does." });

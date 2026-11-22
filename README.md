@@ -2,6 +2,11 @@
 
 **Live page: https://aevum-allowance-arena.vercel.app** [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
 
+**You write the attack. The contract answers on chain.** Most demos give you a
+button for an attack their author wrote. Here you type your own trick, and when
+the policy refuses it, the refusal stays on chain as a `PaymentDenied` event
+anyone can count.
+
 Allowance is a wallet for a person who lets an AI assistant pay small bills. The
 person keeps the main key. The assistant gets a second key that can do one thing:
 pay a listed recipient, in the tUSD8 test stablecoin, inside limits the owner

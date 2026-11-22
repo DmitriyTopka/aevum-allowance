@@ -1,9 +1,9 @@
 // Small helpers shared by the API handlers. They take the plain Node
 // (req, res) pair, which is also what a Vercel function receives.
-export function send(res, status, body) {
+export function send(res, status, body, cacheControl = "no-store") {
   res.statusCode = status;
   res.setHeader("content-type", "application/json; charset=utf-8");
-  res.setHeader("cache-control", "no-store");
+  res.setHeader("cache-control", cacheControl);
   res.end(JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
 }
 
