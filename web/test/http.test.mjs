@@ -20,3 +20,8 @@ test("the shared state copy may live on the CDN, never in the browser", () => {
   assert.match(res.headers["cache-control"], /s-maxage=\d+/);
   assert.match(res.headers["cache-control"], /max-age=0/);
 });
+
+test("a quiet day still gets a cached copy instead of a cold start", () => {
+  const swr = Number(SHARED_CACHE.match(/stale-while-revalidate=(\d+)/)[1]);
+  assert.ok(swr >= 86400, `stale-while-revalidate is ${swr}`);
+});

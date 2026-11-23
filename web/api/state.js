@@ -55,7 +55,7 @@ async function build() {
 // seconds and serve a stale copy while it refreshes: a cold function then never
 // makes a visitor wait. ?fresh=1 (asked right after a payment) skips every
 // cache and also carries the caller's own IP quota.
-export const SHARED_CACHE = "public, max-age=0, s-maxage=10, stale-while-revalidate=300";
+export const SHARED_CACHE = "public, max-age=0, s-maxage=10, stale-while-revalidate=86400";
 
 export default async function handler(req, res) {
   try {

@@ -2,10 +2,12 @@
 
 **Live page: https://aevum-allowance-arena.vercel.app** [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
 
-**You write the attack. The contract answers on chain.** Most demos give you a
-button for an attack their author wrote. Here you type your own trick, and when
-the policy refuses it, the refusal stays on chain as a `PaymentDenied` event
-anyone can count.
+**You write the attack. The contract answers on chain.** Type a trick on the
+page, or connect your own assistant over MCP and try to talk it into paying.
+Either way the payment goes out as a UserOperation from a real ERC-4337 account
+through QDay's bundler, and when the policy refuses it, the refusal stays on
+chain as a `PaymentDenied` event anyone can count. All 35 injection attacks we
+built from the AgentDojo banking suite got the same answer.
 
 Allowance is a wallet for a person who lets an AI assistant pay small bills. The
 person keeps the main key. The assistant gets a second key that can do one thing:
@@ -234,7 +236,7 @@ jumps, a paused token), and after every call each invariant is checked:
 7. no single payment exceeds the cap per payment;
 8. the contract state matches the model.
 
-The page has 17 Node tests for the invoice parser, the visitor quota, the
+The page has 18 Node tests for the invoice parser, the visitor quota, the
 cache headers and the wording of refusals, and
 the MCP server has 12 for argument building and wording.
 
