@@ -275,6 +275,21 @@ otherwise. It belongs on QDay for three reasons we can point at.
 
 Roadmap: https://wiki.qday.info/guide/handbook/roadmap/qday-roadmap/
 
+## Money
+
+The contract stays free and open, and that is deliberate: a limit people trust
+has to be readable. The business is around it.
+
+- For teams that give payment keys to many assistants: a hosted connector with
+  key management, alerts on refusals and a monthly report, paid per active key
+  per month.
+- For invoice platforms and merchants: a "pay by assistant" option that accepts
+  payments from Allowance keys, with a small fee per settled payment in USD8.
+
+The first one needs nothing new on chain, so it can start on mainnet as soon as
+USD8 is live. Distribution starts where the assistant already is, as an MCP
+server.
+
 ## Platform integration
 
 What of Aevum and QDay the project uses, and where:
