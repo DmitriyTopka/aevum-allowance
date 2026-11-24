@@ -2,12 +2,12 @@
 
 **Live page: https://aevum-allowance-arena.vercel.app** [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
 
-**You write the attack. The contract answers on chain.** Type a trick on the
-page, or connect your own assistant over MCP and try to talk it into paying.
-Either way the payment goes out as a UserOperation from a real ERC-4337 account
-through QDay's bundler, and when the policy refuses it, the refusal stays on
-chain as a `PaymentDenied` event anyone can count. All 35 injection attacks we
-built from the AgentDojo banking suite got the same answer.
+An AI assistant can already pay small bills for you. The trouble is that it
+also pays the line somebody slipped into the invoice. Anthropic tested its own
+browser agent against deliberate attacks, and with every defense switched on,
+11.2% of them still got through
+([Anthropic, August 2025](https://claude.com/blog/claude-for-chrome)). One in
+nine is fine for a draft email. For money it is not.
 
 Allowance is a wallet for a person who lets an AI assistant pay small bills. The
 person keeps the main key. The assistant gets a second key that can do one thing:
@@ -18,8 +18,13 @@ used here, one assistant key can move at most 0.25 tUSD8 in an hour and burn at
 most 0.0165 tQDAY of the owner's gas in that hour, whatever the assistant was
 told and whoever holds its key.
 
-It runs on Aevum testnet (chain 44005) as a smart account behind the standard
-EntryPoint, and every payment goes through the public QDay bundler.
+**You write the attack. The contract answers on chain.** Type a trick on the
+page, or connect your own assistant over MCP and try to talk it into paying.
+Either way the payment goes out as a UserOperation from a real ERC-4337 account
+on Aevum testnet (chain 44005) through QDay's bundler, and when the policy
+refuses it, the refusal stays on chain as a `PaymentDenied` event anyone can
+count. All 35 injection attacks we built from the AgentDojo banking suite got
+the same answer.
 
 ## Judges, 60 seconds
 
@@ -85,7 +90,11 @@ Three contracts in `src/`:
 
 ## The policy, rule by rule
 
-The owner calls `grantKey` once per assistant key. From then on the account
+The owner calls `grantKey` once per assistant key. That transaction is the
+approval step: the owner signs the limits, the payee list and the term with the
+main key, and the assistant cannot widen any of them later. The assistant key's
+address is its identity in the account, the policy is stored under it, and
+every `PaymentMade` or `PaymentDenied` names it. From then on the account
 checks every operation of that key in two places.
 
 **Before the operation is accepted** (`_validateSignature`, run by the
@@ -293,6 +302,22 @@ What of Aevum and QDay the project uses, and where:
 
 There was no ERC-4337 v0.7 account factory on the testnet when we started, so
 `AllowanceFactory` is deployed by us.
+
+Not used, and why: ERC-8004 has no registries on Aevum testnet (the canonical
+identity registry address `0x8004A169...a432` holds no code), and a payment key needs no public reputation to be
+refused, so the account keys its identity by address. A paymaster and an x402
+facilitator are not deployed on the testnet either; the paymaster is also left
+out on purpose, see the limitations.
+
+Everything here is MIT licensed ([LICENSE](LICENSE)). The parts another team
+can take as they are: `SessionPolicy.sol` (the pure payment rules, no account
+code in it), `AllowanceFactory.sol` (a CREATE2 factory for EntryPoint v0.7,
+which the testnet did not have), `scripts/agent_pay.py` and `web/lib/chain.js`
+(building, pricing and sending a v0.7 UserOperation through the QDay bundler),
+and `mcp/` (an MCP server that pays through a session key). The issues we hit
+went to the starter kit as
+[qday-io/aevum-starter-kit#4](https://github.com/qday-io/aevum-starter-kit/issues/4)
+and are written out in the next section.
 
 ## Developer feedback for QDay
 
