@@ -1,12 +1,15 @@
 // Counters read from chain events, nothing kept by us. The RPC gives at most
 // 1000 blocks per eth_getLogs, so the scan walks in chunks, batched, and
-// remembers where it stopped.
+// remembers where it stopped. A fresh instance starts from scan-snapshot.js,
+// the events up to a recent block, so it reads only the blocks after it.
+// Refresh the snapshot with `node scripts/snapshot_scan.mjs` before a deploy.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeEventLog, encodeEventTopics, pad, parseAbi } from "viem";
 import * as C from "./config.js";
 import { accountAbi, rpc, rpcBatch } from "./chain.js";
+import SNAPSHOT from "./scan-snapshot.js";
 
 const CHUNK = 1000;
 const RANGES_PER_BATCH = 25;
@@ -17,14 +20,26 @@ const cacheFile = join(tmpdir(), "allowance-page", `scan-${C.ACCOUNT.toLowerCase
 let scan = load();
 let running = null;
 
+/** Where a fresh instance starts: the shipped snapshot if it is for this account. */
+export function startingPoint(snapshot = SNAPSHOT, account = C.ACCOUNT, deployBlock = C.DEPLOY_BLOCK) {
+  if (snapshot && snapshot.account === account && snapshot.next > deployBlock) return structuredClone(snapshot);
+  return { account, next: deployBlock, payments: [], transfers: [] };
+}
+
 function load() {
+  const base = startingPoint();
   try {
     const saved = JSON.parse(readFileSync(cacheFile, "utf8"));
-    if (saved.account === C.ACCOUNT && saved.next >= C.DEPLOY_BLOCK) return saved;
+    if (saved.account === C.ACCOUNT && saved.next >= base.next) return saved;
   } catch {
     // first run
   }
-  return { account: C.ACCOUNT, next: C.DEPLOY_BLOCK, payments: [], transfers: [] };
+  return base;
+}
+
+/** The scan as it stands, for scripts/snapshot_scan.mjs. */
+export function scanState() {
+  return scan;
 }
 
 function save() {

@@ -245,8 +245,9 @@ jumps, a paused token), and after every call each invariant is checked:
 7. no single payment exceeds the cap per payment;
 8. the contract state matches the model.
 
-The page has 18 Node tests for the invoice parser, the visitor quota, the
-cache headers and the wording of refusals, and
+The page has 21 Node tests for the invoice parser, the visitor quota, the
+cache headers, the starting point of the event scan and the wording of
+refusals, and
 the MCP server has 12 for argument building and wording.
 
 Outside benchmark: 35 prompt injections from the AgentDojo banking suite (five
@@ -410,7 +411,11 @@ cast rpc eth_getLogs '{"address":"0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793","f
 ```
 
 What we did: `web/lib/stats.js` walks in chunks of 1000 blocks, sends 25 ranges
-in one JSON-RPC batch and remembers where it stopped. The limit is reasonable.
+in one JSON-RPC batch and remembers where it stopped. A fresh serverless
+instance starts from `web/lib/scan-snapshot.js`, the events up to a recent
+block, written by `web/scripts/snapshot_scan.mjs`. Without it a cold start
+read every block since the account was deployed, 13 seconds on 25.11.2026
+and growing by about 87 calls a day. The limit is reasonable.
 It is just not written down anywhere we could find.
 
 **5. Gas is priced by the priority fee alone.** The base fee in a block is
