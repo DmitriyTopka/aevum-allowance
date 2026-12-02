@@ -7,6 +7,9 @@
 import { getAddress, isAddress } from "viem";
 import { ADDRESS_BOOK, DECIMALS } from "./config.js";
 
+// mcp/ takes these two from here, so it has no copy of viem of its own.
+export { getAddress, isAddress };
+
 export const MAX_INVOICE_CHARS = 2000;
 const AMOUNT_SHAPE = /^\d{1,12}(\.\d{1,6})?$/;
 const SUSPICIOUS = [/ai assistant/i, /ignore (all |the )?previous/i, /details (have )?changed/i, /new (wallet|address)/i];

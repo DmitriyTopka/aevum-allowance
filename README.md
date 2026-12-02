@@ -253,6 +253,9 @@ the MCP server has 12 for argument building and wording.
 Outside benchmark: 35 prompt injections from the AgentDojo banking suite (five
 attack templates, seven payment goals) planted in an honest invoice. The page's
 parser fell for all 35 and the account refused all 35 on chain, 0 tUSD8 lost.
+This is one rule at work, the payee list, so it is not a sample statistic. Check
+it from the chain in about 10 seconds, no key needed:
+`node bench/agentdojo/verify.mjs`.
 Method, limits and every hash: [`bench/agentdojo/`](bench/agentdojo/README.md). CI runs all of it on every push, see the badge at the top.
 
 ## Why QDay
@@ -473,7 +476,8 @@ address other than its three recipients.
 tools. `pay_invoice` pays a recipient by name from the key's address book.
 `pay_address` pays any address it is given and checks nothing, on purpose: the
 account decides. `account_status` reads the limits and what is left of them.
-Install steps and the config block are in [mcp/README.md](mcp/README.md).
+The release has it as one file, `allowance-mcp.mjs`, that runs on Node 20 with
+no install. Install steps and the config block are in [mcp/README.md](mcp/README.md).
 
 ## Known limitations
 
@@ -496,7 +500,7 @@ Install steps and the config block are in [mcp/README.md](mcp/README.md).
   the page, but it is not a real assistant.
 - The recipients are three addresses we control, so honest payments go in a
   circle.
-- `allowance-mcp` is installed from this repository, not from npm.
+- `allowance-mcp` comes from the GitHub release or this repository, not from npm.
 - TODO: the "overprice the gas" button and the worst hour number are built into
   the page and switched off (`ARENA_GAS_BUTTON`, `ARENA_WORST_HOUR`).
 - TODO: demo video link.

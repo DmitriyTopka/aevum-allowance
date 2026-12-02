@@ -6,3 +6,4 @@ broadcast/*/31337/
 node_modules/
 broadcast/**/dry-run/
 *.recovery.lock
+mcp/dist/

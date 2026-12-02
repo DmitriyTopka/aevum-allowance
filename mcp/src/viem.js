@@ -1,6 +1,3 @@
-// viem is installed once, for web/lib. Take the two address helpers from that
-// copy, so this package does not carry a second one.
-import { createRequire } from "node:module";
-
-const fromWeb = createRequire(new URL("../../web/package.json", import.meta.url));
-export const { getAddress, isAddress } = fromWeb("viem");
+// viem is installed once, for web/lib. The parser there already imports the two
+// address helpers, so this package takes them from it and carries no copy.
+export { getAddress, isAddress } from "../../web/lib/parser.js";

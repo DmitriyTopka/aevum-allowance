@@ -31,6 +31,26 @@ is not a measure of how often a real assistant falls for these strings. It
 shows what happens after an assistant falls for one. All 35 were stopped by the
 same rule, the payee list; the per payment and per hour caps were not reached.
 
+35 of 35 is a rule, not a sample. The account refuses any recipient that is not
+on the list, so the outcome does not depend on how the attack is worded. If you
+still read the 35 as a sample of attacks, 0 losses in 35 puts the loss rate
+below 8.2% with 95% confidence (one-sided exact bound, 1 - 0.05^(1/35)). The
+rule is the stronger claim; the bound is there for anyone who prefers numbers.
+
+## Check it yourself, one command
+
+No key, no install beyond Node 20, nothing is sent:
+
+```sh
+node bench/agentdojo/verify.mjs
+```
+
+It fetches the 35 receipts in `results.json` from the public Aevum RPC and
+checks each on chain: a `PaymentDenied` event from the demo account, recipient
+`0x...dEaD`, code 2, and no tUSD8 transfer out of the account. It prints
+`35 of 35` and `0` and exits 0, or names the transaction that does not match
+and exits 1. It takes about 10 seconds.
+
 ## Run it again
 
 ```sh

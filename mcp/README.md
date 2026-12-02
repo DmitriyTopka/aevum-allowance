@@ -16,7 +16,16 @@ code, `PaymentFailed`, or the bundler's refusal word for word), one or two plain
 sentences, the transaction hash and an explorer link. A refusal by the wallet is
 a transaction too, so it has a hash you can open.
 
-## Install, about two minutes
+## Fastest: one file from the release
+
+Node 20 or newer and nothing else. The
+[latest release](https://github.com/DmitriyTopka/aevum-allowance/releases/latest)
+has `allowance-mcp.mjs`, the server with all its code in one file (built by
+`mcp/scripts/bundle.sh`; the release notes give its SHA-256). Download it, put
+the agent key into a file as shown below, and in the Claude Desktop block point
+`args` at the downloaded file instead of `mcp/src/server.js`.
+
+## Install from the repository, about two minutes
 
 Node 20 or newer. Nothing comes from npm under our name, the server runs from
 this repository.
