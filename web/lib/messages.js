@@ -62,6 +62,7 @@ export function bundlerText(rpcError, session) {
         return `The account refused the operation during validation: ${inner.name}. Nothing reached a block.`;
     }
   }
+  if (/expired or has an invalid time range/i.test(message)) return "The operation was signed too close to the end of the hour, and the bundler does not take one that expires so soon. Nothing reached a block. Try again when the next hour starts.";
   if (/AA22/.test(message)) return "The operation named an hour that is over, or the key is past its end date. The EntryPoint refused it before a block. Try again in a few seconds.";
   if (/AA23/.test(message)) return "The account reverted during validation. Nothing reached a block.";
   if (/AA24/.test(message)) return "The signature does not match a key of this account.";

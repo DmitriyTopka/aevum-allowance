@@ -23,3 +23,10 @@ test("feed lines: paid, refused with the reason, token refusal", () => {
   assert.equal(feedLabel("PaymentDenied", 2), "refused: payee not on the list");
   assert.equal(feedLabel("PaymentFailed", null), "token refused the transfer");
 });
+
+test("the bundler's time-range refusal gets plain words, not the raw answer", async () => {
+  const { bundlerText } = await import("../lib/messages.js");
+  const text = bundlerText({ code: -32500, message: "validation simulation failed: User Operation expired or has an invalid time range. validUntil: 2026-12-06 08:59:59 UTC, validAfter: 2026-12-06 08:00:00 UTC" });
+  assert.match(text, /end of the hour/);
+  assert.doesNotMatch(text, /word for word/);
+});

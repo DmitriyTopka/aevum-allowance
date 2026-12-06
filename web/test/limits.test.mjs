@@ -37,3 +37,25 @@ test("a full table refuses new IPs and keeps everyone's attempts", async () => {
   assert.equal(look("keep.me", now).used, 1);
   assert.equal(reserve("late.comer", now).token, null);
 });
+
+// Measured 06.12.2026 on the QDay bundler: an operation was accepted 74 s
+// before the end of its hour and refused 54, 39 and 24 s before it
+// ("User Operation expired or has an invalid time range").
+const open = (secondsLeftInHour) => ({
+  session: { status: 1, validUntil: 4_000_000_000n, maxOpsPerHour: 30 },
+  now: 1_765_000_000,
+  deposit: 10n ** 18n,
+  opsThisHour: 0,
+  secondsLeftInHour,
+});
+
+test("the page does not send in the last minute of the hour, the bundler refuses it there", async () => {
+  const { pageStop } = await import("../lib/limits.js");
+  for (const left of [54, 39, 24, 5]) assert.equal(pageStop(open(left), 0)?.reason, "tail", `${left} s left`);
+});
+
+test("with time left the page sends, and the tail text names the wait in seconds", async () => {
+  const { pageStop } = await import("../lib/limits.js");
+  assert.equal(pageStop(open(120), 0), null);
+  assert.match(pageStop(open(54), 0).text, /in 59 s/);
+});

@@ -76,7 +76,7 @@ export function pageStop(state, opsLastDay) {
     return { reason: "day", text: `The page has sent ${opsLastDay} operations in the last 24 hours, its ceiling for a day. Come back a little later.` };
   }
   if (state.secondsLeftInHour < C.HOUR_TAIL_SECONDS) {
-    return { reason: "tail", text: `The hour ends in ${state.secondsLeftInHour} s and an operation has to name its hour. Try again in half a minute.` };
+    return { reason: "tail", text: `The hour ends in ${state.secondsLeftInHour} s and an operation has to name its hour. Try again in ${state.secondsLeftInHour + 5} s, when the next hour starts.` };
   }
   return null;
 }

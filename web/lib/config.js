@@ -25,7 +25,9 @@ export const CALL_GAS = 90_000n;
 export const PRE_VERIFICATION_GAS = 55_000n;
 export const MAX_FEE_CAP = 2_000_000_000n;
 // An operation names its hour in the nonce. Do not start one this close to the end.
-export const HOUR_TAIL_SECONDS = 20;
+// The QDay bundler refuses an operation that expires within about a minute:
+// measured 06.12.2026, accepted 74 s before the end of the hour, refused at 54 s.
+export const HOUR_TAIL_SECONDS = 90;
 export const RECEIPT_TIMEOUT_MS = 60_000;
 
 export const IP_LIMIT_PER_HOUR = num("IP_LIMIT_PER_HOUR", 5);
