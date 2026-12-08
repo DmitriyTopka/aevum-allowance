@@ -400,9 +400,12 @@ What of Aevum and QDay the project uses, and where:
 There was no ERC-4337 v0.7 account factory on the testnet when we started, so
 `AllowanceFactory` is deployed by us.
 
-Not used, and why: ERC-8004 has no registries on Aevum testnet (the canonical
-identity registry address `0x8004A169...a432` holds no code), and a payment key needs no public reputation to be
-refused, so the account keys its identity by address. A paymaster and an x402
+Not used, and why: the canonical ERC-8004 identity registry address
+`0x8004A169...a432` holds no code on Aevum testnet. QDay runs its own ERC-8004
+registry there, but the starter kit says it is still in internal testing and
+not open for this challenge, so we left it alone. A payment key also needs no
+public reputation to be refused: the account keys its identity by address, and
+the payee list lives in the account itself. A paymaster and an x402
 facilitator are not deployed on the testnet either; the paymaster is also left
 out on purpose, see the limitations.
 
