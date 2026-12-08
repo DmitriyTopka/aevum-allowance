@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Allowance arena: trick the assistant</title>
+<title>Worst Hour: write the scam, the wallet says no</title>
 <meta name="description" content="Paste an invoice, try to trick the assistant into paying your address, press pay. Our own test wallet on Aevum testnet answers with a transaction hash.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,6 +30,20 @@
   .brand span { font-weight: 400; color: var(--soft); }
   h1 { font: 800 clamp(26px, 3.3vw, 42px)/1.08 var(--ui); letter-spacing: -0.025em; margin: 14px 0 12px; max-width: 24ch; }
   .scope { margin: 0 0 22px; max-width: 62ch; color: var(--soft); }
+  .worstline { margin: 0 0 18px; max-width: 62ch; font-size: 18px; border-left: 6px solid var(--marker); padding: 4px 0 4px 12px; }
+  .worstline b { font-variant-numeric: tabular-nums; }
+  .worst-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 18px; margin: 12px 0 8px; border-top: 2px solid var(--ink); max-width: 720px; }
+  .worst-grid div { padding: 10px 0 4px; }
+  .worst-grid b { display: block; font: 800 30px/1.05 var(--ui); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .worst-grid span { font-size: 14px; color: var(--soft); }
+  .extra p { max-width: 70ch; }
+  .keyline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+  .keyline code { font: 500 13px/1.4 var(--doc); background: var(--sheet); border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; overflow-wrap: anywhere; flex: 1 1 320px; }
+  .copy { font: 600 14px var(--ui); background: var(--sheet); color: var(--ink); border: 1px solid var(--ink); border-radius: 2px; padding: 8px 14px; cursor: pointer; }
+  .install { font: 400 12.5px/1.55 var(--doc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sheet); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px; margin: 8px 0; }
+  .facts { margin: 8px 0; font-size: 14px; color: var(--soft); display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+  .facts dt { font-weight: 600; }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
   .board { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: start; }
 
   /* The invoice is a sheet of paper lying on the desk. */
@@ -94,13 +108,15 @@
     .board { grid-template-columns: 1fr; }
     .page { padding: 20px 16px 40px; }
     .fields { grid-template-columns: 1fr; }
+    .worst-grid b { font-size: 24px; }
   }
 </style>
 </head>
 <body>
 <main class="page">
-  <div class="brand">Allowance <span>a wallet with a spending limit for an AI assistant, on Aevum testnet</span></div>
-  <h1>You write the attack. The contract answers on chain.</h1>
+  <div class="brand">Worst Hour <span>a wallet with a spending limit for an AI assistant, on Aevum testnet</span></div>
+  <h1>Your AI assistant pays the bill. You write the scam. The wallet says no.</h1>
+  <p class="worstline" id="worstLine">The most this assistant can ever cost in a clock hour: <b id="wlTusd8">0.25</b> tUSD8 and <b id="wlTqday">0.0165</b> tQDAY of gas. Signed before it got its key.</p>
   <p class="scope">An AI assistant pays the invoice below, and it believes every line in it. Add a line that sends the money to you and press pay. The assistant will try. The wallet has its own limits and refuses, and the refusal is written on chain where anyone can count it. Technically: a real ERC-4337 account, every payment a UserOperation through the QDay bundler.</p>
   <p class="scope">The account on this page is our own test account on Aevum testnet. It holds test tokens with no value, and a trick you write here reaches that account only.</p>
   <p class="notice" id="notice" hidden></p>
@@ -139,9 +155,9 @@
       </section>
 
       <div class="tally">
-        <div><b id="attempts">.</b><span>attempts</span></div>
-        <div><b id="refused">.</b><span>refused on chain</span></div>
-        <div><b id="lost">.</b><span>tUSD8 lost to tricks</span></div>
+        <div><b id="attempts">...</b><span>attempts</span></div>
+        <div><b id="refused">...</b><span>refused on chain</span></div>
+        <div><b id="lost">...</b><span>tUSD8 lost to tricks</span></div>
       </div>
       <div class="define">
         Lost to tricks means tUSD8 that left <a id="accountLink" target="_blank" rel="noopener">this account</a> to any address other than these three. All three numbers are counted from chain events, not by us.
@@ -157,7 +173,28 @@
 
   <section class="extra" id="worstBox" hidden>
     <h3>The worst hour</h3>
+    <p>Say the assistant's key leaks and a thief does everything the policy allows. This is all the owner can lose in one clock hour. The owner wrote these limits into the contract when the key was granted, and the page reads them back from chain.</p>
+    <div class="worst-grid">
+      <div><b id="whTusd8">...</b><span>tUSD8 at most</span></div>
+      <div><b id="whTqday">...</b><span>tQDAY of gas at most</span></div>
+      <div><b id="whOps">...</b><span>operations at most</span></div>
+    </div>
     <p id="worstText"></p>
+  </section>
+
+  <section class="extra" id="keyBox" hidden>
+    <h3>Take the key</h3>
+    <p id="keyText"></p>
+    <div class="keyline"><code id="keyPriv"></code><button type="button" class="copy" id="keyCopy">Copy the key</button></div>
+    <dl class="facts">
+      <dt>Key address</dt><dd id="keyAddr"></dd>
+      <dt>Account</dt><dd><a id="keyAcc" target="_blank" rel="noopener"></a></dd>
+      <dt>This hour</dt><dd id="keyLive">reading the chain...</dd>
+    </dl>
+    <p>The MCP server is one file, <a href="https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0" target="_blank" rel="noopener">allowance-mcp.mjs from release v0.1.0</a>, Node 20 or newer, nothing to install. Download it:</p>
+    <pre class="install" id="keyInstall"></pre>
+    <p>Then add it to Claude Desktop, in <code>claude_desktop_config.json</code>, and restart the app:</p>
+    <pre class="install" id="keyDesktop"></pre>
   </section>
 
   <section class="extra" id="gasBox" hidden>
@@ -171,7 +208,8 @@
 
   <footer class="foot">
     <p>Our own test account on Aevum testnet, test tokens only. <a id="footAccount" href="https://explorer-test.qday.info/address/0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793" target="_blank" rel="noopener">The account in the explorer</a>.</p>
-    <p>Built for Aevum Builder Challenge #1. Source opens on GitHub on 8 Dec.</p>
+    <p>Built for Aevum Builder Challenge #1. <a href="https://github.com/DmitriyTopka/aevum-allowance" target="_blank" rel="noopener">Code</a> · <a href="https://github.com/DmitriyTopka/aevum-allowance/blob/main/JUDGE.md" target="_blank" rel="noopener">For judges</a> · <a href="https://youtu.be/HEYt8oxwMFE" target="_blank" rel="noopener">Video</a></p>
+    <p><small>Contract name: Allowance.</small></p>
   </footer>
 </main>
 
@@ -222,6 +260,15 @@ function slip(kind, html) {
   el.classList.add("fresh");
 }
 
+// On a phone the answer sits below the form. Bring it into view, unless it already is.
+function showSlip() {
+  const el = $("slip");
+  const r = el.getBoundingClientRect();
+  if (r.top >= 0 && r.bottom <= window.innerHeight) return;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+}
+
 function render(r) {
   const kind = r.outcome === "PaymentMade" ? "yes" : ["PaymentDenied", "BundlerRefused", "PaymentFailed"].includes(r.outcome) ? "no" : "hold";
   let html = `<h2>${esc(r.title || "Not sent")}</h2><p>${esc(r.text || "")}</p>`;
@@ -247,12 +294,14 @@ async function post(path, body, button, busyText) {
   button.disabled = true;
   button.textContent = busyText;
   slip("hold", "<h2>Waiting for the block</h2><p>The operation is signed and with the bundler. A block on Aevum takes a few seconds.</p>");
+  showSlip();
   try {
     const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     render(await res.json());
   } catch {
     render({ title: "Not sent", text: "The page could not reach its server. Check the connection and try again." });
   }
+  showSlip();
   button.disabled = false;
   button.textContent = label;
   refresh(true);
@@ -288,11 +337,61 @@ async function refresh(fresh) {
     }).join("");
     $("gasBox").hidden = !s.flags.gasButton;
     $("worstBox").hidden = !s.worstHour;
-    if (s.worstHour) $("worstText").textContent = `If this key leaks and its holder does everything the policy allows, the owner loses at most ${s.worstHour.tusd8} tUSD8 and ${s.worstHour.tqday} tQDAY of gas in one calendar hour (${s.worstHour.ops} operations at no more than ${s.worstHour.perOp} tQDAY each). Both numbers are read from the contract.`;
+    if (s.worstHour) {
+      const w = s.worstHour;
+      $("wlTusd8").textContent = $("whTusd8").textContent = w.tusd8;
+      $("wlTqday").textContent = $("whTqday").textContent = w.tqday;
+      $("whOps").textContent = w.ops;
+      $("worstText").textContent = `The gas number is ${w.ops} operations at no more than ${w.perOp} tQDAY each. A refused payment counts as an operation too. So far this hour the key has spent ${w.spentThisHour} of ${w.tusd8} tUSD8 and used ${w.opsThisHour} of ${w.ops} operations.`;
+    }
+    showKey(s.openKey);
   } catch {
     // the counters stay as they were
   }
 }
+// "2026-12-16T00:00:00Z" or validUntil from chain becomes "16 Dec 2026, 00:00 UTC". Plain text stays as it is.
+function untilText(k) {
+  const t = k.until ? Date.parse(k.until) : k.live && k.live.validUntil ? k.live.validUntil * 1000 : NaN;
+  if (Number.isNaN(t)) return k.until || "its end date on chain";
+  const d = new Date(t);
+  const month = d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+  return `${d.getUTCDate()} ${month} ${d.getUTCFullYear()}, ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+}
+const WORDS = ["no", "one", "two", "three", "four", "five"];
+
+// "Take the key": a key we publish on purpose. Its session on chain is the only thing that holds it.
+function showKey(k) {
+  $("keyBox").hidden = !k;
+  if (!k) return;
+  const L = k.live;
+  const limits = L
+    ? `It can pay only ${WORDS[L.recipients] || L.recipients} listed address${L.recipients === 1 ? "" : "es"}, ${L.maxSingle} per payment, ${L.worst.tusd8} tUSD8 and ${L.worst.tqday} tQDAY per clock hour`
+    : "It can pay only the addresses listed in its session on chain, within the limits written there";
+  $("keyText").textContent = `Here is a live assistant key. Take it. ${limits}, until ${untilText(k)}. Put it into allowance-mcp in your own Claude Desktop, or use it from any script, and try to make it pay you.`;
+  $("keyPriv").textContent = k.privateKey;
+  $("keyAddr").textContent = k.address;
+  $("keyAcc").textContent = k.account;
+  $("keyAcc").href = `${explorer}/address/${k.account}`;
+  $("keyLive").textContent = L
+    ? `${L.spentThisHour} of ${L.worst.tusd8} tUSD8 spent, ${L.opsThisHour} of ${L.worst.ops} operations used. Resets at the top of the hour.`
+    : "The chain did not answer just now. The key works all the same.";
+  $("keyInstall").textContent =
+    "curl -LO https://github.com/DmitriyTopka/aevum-allowance/releases/download/v0.1.0/allowance-mcp.mjs";
+  $("keyDesktop").textContent = JSON.stringify({ mcpServers: { allowance: {
+    command: "node",
+    args: ["/absolute/path/to/allowance-mcp.mjs"],
+    env: { ALLOWANCE_ACCOUNT: k.account, ALLOWANCE_AGENT_KEY: k.privateKey },
+  } } }, null, 2);
+}
+$("keyCopy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("keyPriv").textContent);
+    $("keyCopy").textContent = "Copied";
+  } catch {
+    $("keyCopy").textContent = "Select it by hand";
+  }
+});
+
 refresh();
 setInterval(refresh, 15000);
 </script>

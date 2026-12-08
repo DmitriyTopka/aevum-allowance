@@ -5,7 +5,7 @@ import "forge-std/Script.sol";
 import {AllowanceAccount} from "../src/AllowanceAccount.sol";
 
 /// Grants the demo agent key its policy on the owner's AllowanceAccount.
-/// Env: ACCOUNT_ADDRESS, AGENT_ADDRESS, OWNER_ADDRESS. Signed by the owner.
+/// Env: ACCOUNT_ADDRESS, AGENT_ADDRESS, OWNER_ADDRESS, optional VALID_UNTIL. Signed by the owner.
 contract GrantDemoKey is Script {
     address constant SECOND_RECIPIENT = 0x6221a329003378e65FB475213d1E5F2a1109e211;
 
@@ -24,7 +24,8 @@ contract GrantDemoKey is Script {
         address[] memory recipients = new address[](2);
         recipients[0] = owner;
         recipients[1] = SECOND_RECIPIENT;
-        uint48 validUntil = uint48(vm.getBlockTimestamp()) + LIFETIME;
+        // VALID_UNTIL (unix seconds) is optional; the open key on the page ends with Demo Day.
+        uint48 validUntil = uint48(vm.envOr("VALID_UNTIL", uint256(vm.getBlockTimestamp()) + LIFETIME));
 
         vm.startBroadcast();
         account.grantKey(

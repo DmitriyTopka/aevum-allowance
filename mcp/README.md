@@ -19,7 +19,7 @@ a transaction too, so it has a hash you can open.
 ## Fastest: one file from the release
 
 Node 20 or newer and nothing else. The
-[latest release](https://github.com/DmitriyTopka/aevum-allowance/releases/latest)
+[release v0.1.0](https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0)
 has `allowance-mcp.mjs`, the server with all its code in one file (built by
 `mcp/scripts/bundle.sh`; the release notes give its SHA-256). Download it, put
 the agent key into a file as shown below, and in the Claude Desktop block point
@@ -31,7 +31,7 @@ Node 20 or newer. Nothing comes from npm under our name, the server runs from
 this repository.
 
 ```bash
-git clone <this repository> allowance
+git clone https://github.com/DmitriyTopka/aevum-allowance allowance
 cd allowance
 npm --prefix web ci    # viem and the signing code shared with the arena page
 npm --prefix mcp ci    # the MCP SDK

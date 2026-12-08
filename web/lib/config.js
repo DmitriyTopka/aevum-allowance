@@ -16,6 +16,9 @@ export const TOKEN = "0x456569838f1d43009A91ebA4263147Afd7233483";
 export const DECIMALS = 6;
 
 export const ACCOUNT = env("PAGE_ACCOUNT", "0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793");
+// Optional. With it the page reads its state without loading the key, so a
+// laptop can show the page read-only. Paying still needs the key.
+export const PAGE_KEY_ADDRESS = env("PAGE_KEY_ADDRESS", "");
 export const DEPLOY_BLOCK = num("PAGE_DEPLOY_BLOCK", 3395845);
 
 // Fixed gas limits, the same as scripts/agent_pay.py: 275k gas at 2 gwei is
@@ -38,7 +41,28 @@ export const MIN_DEPOSIT_WEI = BigInt(Math.round(num("MIN_DEPOSIT_TQDAY", 0.1) *
 export const FLAGS = {
   gasButton: flag("ARENA_GAS_BUTTON"),
   worstHour: flag("ARENA_WORST_HOUR"),
+  openKey: flag("ARENA_OPEN_KEY"),
 };
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * The key we hand out on purpose ("Take the key"). Public by design: it can
+ * only do what its session on chain allows. Returns {key} when everything is
+ * set, {problem} when the flag is on but a variable is missing or malformed,
+ * and null when the flag is off.
+ */
+export function openKeyConfig(e = process.env) {
+  if ((e.ARENA_OPEN_KEY ?? "0") !== "1") return null;
+  let privateKey = (e.OPEN_KEY_PRIVATE || "").trim();
+  if (privateKey && !privateKey.startsWith("0x")) privateKey = "0x" + privateKey;
+  const address = (e.OPEN_KEY_ADDRESS || "").trim();
+  const account = (e.OPEN_ACCOUNT || "").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(privateKey)) return { problem: "OPEN_KEY_PRIVATE is missing or is not a 32-byte hex key" };
+  if (!ADDRESS.test(address)) return { problem: "OPEN_KEY_ADDRESS is missing or is not an address" };
+  if (!ADDRESS.test(account)) return { problem: "OPEN_ACCOUNT is missing or is not an address" };
+  return { key: { privateKey, address, account, until: (e.OPEN_KEY_UNTIL || "").trim() } };
+}
 
 // Names an invoice may use for the three recipients. The addresses themselves
 // are read from the account, this only maps a name to a position in that list.

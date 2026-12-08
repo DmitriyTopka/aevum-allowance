@@ -1,10 +1,10 @@
 // GET /api/state: the account, its policy and the counters, all read from chain.
 import * as C from "../lib/config.js";
-import { readState } from "../lib/chain.js";
+import { readKeySession, readState } from "../lib/chain.js";
 import { counters } from "../lib/stats.js";
 import { clientIp, ipQuota, pageStop } from "../lib/limits.js";
 import { fromUnits } from "../lib/parser.js";
-import { feedLabel, tqday } from "../lib/messages.js";
+import { feedLabel, worstHour } from "../lib/messages.js";
 import { send } from "../lib/http.js";
 
 let cached = { at: 0, body: null };
@@ -40,15 +40,35 @@ async function build() {
     flags: C.FLAGS,
   };
   if (C.FLAGS.worstHour) {
-    // The most this key can cost its owner in one calendar hour, from the policy alone.
-    body.worstHour = {
-      tusd8: fromUnits(s.maxDaily),
-      tqday: tqday(BigInt(s.maxOpsPerHour) * s.maxCostPerOp),
-      ops: s.maxOpsPerHour,
-      perOp: tqday(s.maxCostPerOp),
-    };
+    // The most this key can cost its owner in one clock hour, from the policy
+    // alone, and how much of it the current hour has used.
+    body.worstHour = { ...worstHour(s), spentThisHour: fromUnits(state.spentThisWindow), opsThisHour: state.opsThisHour };
   }
+  const open = C.openKeyConfig();
+  if (open?.problem) console.error("open key off:", open.problem);
+  if (open?.key) body.openKey = await openKey(open.key);
   return body;
+}
+
+/** The key we hand out, with its limits and live usage read from its session. */
+async function openKey(k) {
+  const out = { privateKey: k.privateKey, address: k.address, account: k.account, until: k.until, live: null };
+  try {
+    const r = await readKeySession(k.account, k.address);
+    const s = r.session;
+    out.live = {
+      recipients: r.recipients.length,
+      maxSingle: fromUnits(s.maxSingle),
+      worst: worstHour(s),
+      validUntil: Number(s.validUntil),
+      spentThisHour: fromUnits(r.spentThisWindow),
+      opsThisHour: r.opsThisHour,
+    };
+  } catch (e) {
+    // The key is still shown, only its live numbers are missing.
+    console.error("open key read failed:", e?.message);
+  }
+  return out;
 }
 
 // The plain URL is the same for every visitor, so the CDN may keep it for a few

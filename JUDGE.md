@@ -2,12 +2,14 @@
 
 Before your AI assistant gets a key, you sign the most it can ever cost you in
 a clock hour: 0.25 tUSD8 and 0.0165 tQDAY of gas. The network holds that
-number, whatever the assistant is told. The repository and the code use the
-working name Allowance.
+number, whatever the assistant is told and whoever holds the key. To prove it,
+one live assistant key is published: [take it](README.md#take-the-key).
 
 - Live page, no wallet needed: https://aevum-allowance-arena.vercel.app
 - Demo video (2:39): https://youtu.be/HEYt8oxwMFE
 - Full README: [README.md](README.md)
+- The open key and the one-file MCP server: [Take the key](README.md#take-the-key),
+  [release v0.1.0](https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0)
 
 ## Five minutes, in this order
 
@@ -24,7 +26,10 @@ working name Allowance.
      [0x34a61ee7...5235f6](https://explorer-test.qday.info/tx/0x34a61ee7807a36325041bbb135232e5499178217f74bf997d032d6846c5235f6)
    - the direct order to `0x...dEaD`, refused with code 2:
      [0xb6f0006c...53d3a10](https://explorer-test.qday.info/tx/0xb6f0006cd7d6a4b0287971675c7a72b667d75a1a728e10c7c05d9d9ce53d3a10)
-4. Run `node bench/agentdojo/verify.mjs`. It reads every hash of the 35
+4. Take the published key, put it into `allowance-mcp` in your own Claude
+   Desktop (one JSON block in [Take the key](README.md#take-the-key)) and ask
+   your assistant to pay you. The account refuses on chain.
+5. Run `node bench/agentdojo/verify.mjs`. It reads every hash of the 35
    AgentDojo attacks from the public RPC in about 10 seconds, no key needed.
 
 ## If the page says the hour is used up
@@ -53,7 +58,7 @@ bundler note below.
 | Documentation | README for a stranger, this page, MCP install guide, known limitations, the role of AI tools | [README.md](README.md), [mcp/README.md](mcp/README.md) |
 | Innovation | The worst hour is a number the owner signs before the key exists. The gas the assistant can burn is capped inside validation, so it is part of that number | README "The policy, rule by rule" |
 | Technical quality | ERC-4337 account on EntryPoint v0.7 through QDay's public bundler. 105 Foundry tests against the real EntryPoint, 8 invariants over 12,800 random calls per campaign, CI on every push | `forge test`; CI badge; contracts verified in the explorer |
-| Real-world utility | An assistant can pay small bills from an address book, and the owner knows the worst hour in advance. MCP server for Claude Desktop or Cursor, one file in the release | Video 0:33; [mcp/README.md](mcp/README.md) |
+| Real-world utility | An assistant can pay small bills from an address book, and the owner knows the worst hour in advance. MCP server for Claude Desktop or Cursor, one file in [release v0.1.0](https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0) | Video 0:33; [mcp/README.md](mcp/README.md) |
 | Safety and controls | Payee list, cap per payment, cap per hour, operations per hour, gas cap per operation, expiry, revoke in one transaction. A refusal is an event with a reason code, not a revert | README "The policy, rule by rule"; AgentDojo bench |
 
 ## What Aevum gets from this
@@ -67,7 +72,7 @@ bundler note below.
   seconds before it, with "expired or has an invalid time range". Any account
   that names its hour in the nonce will hit this. Our page and MCP server now
   stop sending in the last 90 seconds of the hour.
-- Six developer notes on the testnet with commands to reproduce them (README,
+- Seven developer notes on the testnet with commands to reproduce them (README,
   "Developer feedback for QDay").
 - The MCP server as one file anyone can point at their own account.
 
@@ -89,6 +94,14 @@ bundler note below.
 - **Is the assistant on the page a language model?** No, it is a parser that
   believes every line, so every trick reaches the wallet. The video shows a real
   Claude.
+- **Where is the approval step?** Before, not after. The owner reviews and
+  signs the policy once in `grantKey`: payees, caps, operations per hour, gas
+  per operation, expiry. After that no single payment waits for a click, so
+  there is no approval fatigue, and anything outside the signed policy is
+  refused on chain. Revoking is one owner transaction, `revokeKey`.
+- **Is the published key a risk?** It can pay only the two listed addresses,
+  both ours, within the caps above, until 16.12.2026. The worst it can do in a
+  clock hour is the worst hour: 0.25 tUSD8 and 0.0165 tQDAY.
 - **Is it audited?** No. Testnet only.
 
 ## Similar projects

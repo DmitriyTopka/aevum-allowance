@@ -74,4 +74,17 @@ export function bundlerText(rpcError, session) {
   return "The bundler did not accept the operation. Its answer is shown word for word below.";
 }
 
+/**
+ * The most a key can cost its owner in one clock hour, from its session alone:
+ * the hourly token limit, and every operation of the hour at its gas cap.
+ */
+export function worstHour(s) {
+  return {
+    tusd8: fromUnits(s.maxDaily),
+    tqday: tqday(BigInt(s.maxOpsPerHour) * BigInt(s.maxCostPerOp)),
+    ops: Number(s.maxOpsPerHour),
+    perOp: tqday(BigInt(s.maxCostPerOp)),
+  };
+}
+
 export { tqday };

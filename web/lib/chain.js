@@ -78,9 +78,32 @@ export function agent() {
   return privateKeyToAccount(C.agentKey());
 }
 
+/** What a session has used in the current window and in the current clock hour. */
+export function usageNow(s, now) {
+  const hour = BigInt(Math.floor(now / 3600));
+  return {
+    opsThisHour: s.opsHourIndex === hour ? s.opsCount : 0,
+    spentThisWindow: s.windowIndex === BigInt(Math.floor(now / Number(s.window))) ? s.spentInWindow : 0n,
+  };
+}
+
+const blockTime = (block) => Math.max(Number(BigInt(block.timestamp)), Math.floor(Date.now() / 1000));
+
+/** Session, recipients and live usage of any key of any account. Read only. */
+export async function readKeySession(account, key) {
+  const [session, recipients, block] = await rpcBatch(C.RPC, [
+    call(account, accountAbi, "getSession", [key]),
+    call(account, accountAbi, "recipientsOf", [key]),
+    ["eth_getBlockByNumber", ["latest", false]],
+  ]);
+  const s = read(accountAbi, "getSession", session);
+  const now = blockTime(block);
+  return { session: s, recipients: read(accountAbi, "recipientsOf", recipients), now, ...usageNow(s, now) };
+}
+
 /** Everything the page needs to know about the account, in one round trip. */
 export async function readState() {
-  const key = agent().address;
+  const key = C.PAGE_KEY_ADDRESS || agent().address;
   const [session, recipients, deposit, balance, block] = await rpcBatch(C.RPC, [
     call(C.ACCOUNT, accountAbi, "getSession", [key]),
     call(C.ACCOUNT, accountAbi, "recipientsOf", [key]),
@@ -89,8 +112,7 @@ export async function readState() {
     ["eth_getBlockByNumber", ["latest", false]],
   ]);
   const s = read(accountAbi, "getSession", session);
-  const now = Math.max(Number(BigInt(block.timestamp)), Math.floor(Date.now() / 1000));
-  const hour = BigInt(Math.floor(now / 3600));
+  const now = blockTime(block);
   return {
     key,
     session: s,
@@ -101,8 +123,7 @@ export async function readState() {
     blockNumber: Number(BigInt(block.number)),
     now,
     secondsLeftInHour: 3600 - (now % 3600),
-    opsThisHour: s.opsHourIndex === hour ? s.opsCount : 0,
-    spentThisWindow: s.windowIndex === BigInt(Math.floor(now / s.window)) ? s.spentInWindow : 0n,
+    ...usageNow(s, now),
   };
 }
 

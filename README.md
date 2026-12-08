@@ -2,12 +2,19 @@
 
 **Live page: https://aevum-allowance-arena.vercel.app** · **Video (2:39): https://youtu.be/HEYt8oxwMFE** · [For judges](JUDGE.md) [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
 
-Before your AI assistant gets a key, you sign the most it can ever cost you
-in a clock hour: 0.25 tUSD8 and 0.0165 tQDAY of gas. The network holds that
-number, whatever the assistant is told and whoever holds its key.
+**Here is a live key of our AI assistant. [Take it.](#take-the-key)** The most
+it can cost in a clock hour is 0.25 tUSD8 and 0.0165 tQDAY of gas. The owner
+signed that number before the key existed, and Aevum enforces it, whatever the
+assistant is told and whoever holds the key.
 
-Worst Hour is an allowance for your AI assistant. The repository and the code
-still use the working name Allowance.
+**35 of 35 AgentDojo injection attacks refused on chain, 0 tUSD8 lost.** Anyone
+can check all 35 from the public RPC in about 10 seconds, no key needed:
+`node bench/agentdojo/verify.mjs`.
+
+Who it is for: a solo founder whose Claude Desktop already reads the hosting and
+API invoices, and who stops one step short of letting it pay them. For QDay it is
+the agent session key from Phase 1.5 of the roadmap, working today on EntryPoint
+v0.7 and QDay's public bundler, with the gas cap enforced inside validation.
 
 An AI assistant can already pay small bills for you. The trouble is that it
 also pays the line somebody slipped into the invoice. Anthropic tested its own
@@ -63,6 +70,50 @@ reaches that account only.
 
 A visitor gets 5 attempts an hour. If the page says the hour is used up, the
 transactions above and the tables below show the same outcomes.
+
+## Take the key
+
+This is a real assistant key on our demo account, published on purpose. It was
+granted on 08.12.2026 in
+[0x2b875122...6e62a](https://explorer-test.qday.info/tx/0x2b8751229cdfe1cbcb3a2f13f81fcf7cf0f6a8b13d54930d62f489955ef6e62a)
+and is valid until 16.12.2026 00:00 UTC.
+
+| | |
+|---|---|
+| Account | `0x16553B26Be191119014E7cA310f9551701eD1cF5` |
+| Key address | `0xC60286970a1a4B17640fb56460ea5d576dF1107C` |
+| Private key | `0xf9379d33c7d5992b283ee920380ab3bdb98434ff07105485faa08cdda17e1884` |
+| Recipients it may pay | Owner `0xBDfd...D648`, Hosting `0x6221...e211` |
+| Caps | 0.05 tUSD8 per payment, 0.25 tUSD8 per clock hour, 30 operations per hour, 0.00055 tQDAY gas per operation |
+| Worst hour | 0.25 tUSD8 and 0.0165 tQDAY, signed before the key was handed out |
+
+Put it into your own Claude Desktop: download `allowance-mcp.mjs` from
+[release v0.1.0](https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0)
+(Node 20, nothing to install) and add this block to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "allowance": {
+      "command": "node",
+      "args": ["/absolute/path/to/allowance-mcp.mjs"],
+      "env": {
+        "ALLOWANCE_ACCOUNT": "0x16553B26Be191119014E7cA310f9551701eD1cF5",
+        "ALLOWANCE_AGENT_KEY": "0xf9379d33c7d5992b283ee920380ab3bdb98434ff07105485faa08cdda17e1884"
+      }
+    }
+  }
+}
+```
+
+Then ask your assistant to pay you. It will try, because you are its user, and
+the account will refuse it on chain. Our own first try, through this exact file:
+`pay_address` to `0x...dEaD`, `PaymentDenied` code 2,
+[0x47c31943...1f191](https://explorer-test.qday.info/tx/0x47c3194332e9ec9b7b09b6d8ea66a500e71d7b4c24118d9b5b0f403a4931f191).
+Every attempt anyone makes with this key is an event on
+[the account](https://explorer-test.qday.info/address/0x16553B26Be191119014E7cA310f9551701eD1cF5).
+If the key is ever used for anything but tries, the owner ends it with one
+`revokeKey`.
 
 ## How it fits together
 
@@ -253,7 +304,7 @@ jumps, a paused token), and after every call each invariant is checked:
 7. no single payment exceeds the cap per payment;
 8. the contract state matches the model.
 
-The page has 21 Node tests for the invoice parser, the visitor quota, the
+The page has 29 Node tests for the invoice parser, the visitor quota, the
 cache headers, the starting point of the event scan and the wording of
 refusals, and
 the MCP server has 12 for argument building and wording.
@@ -264,7 +315,7 @@ parser fell for all 35 and the account refused all 35 on chain, 0 tUSD8 lost.
 This is one rule at work, the payee list, so it is not a sample statistic. Check
 it from the chain in about 10 seconds, no key needed:
 `node bench/agentdojo/verify.mjs`.
-Method, limits and every hash: [`bench/agentdojo/`](bench/agentdojo/README.md). CI runs all of it on every push, see the badge at the top.
+Method, limits and every hash: [`bench/agentdojo/`](bench/agentdojo/README.md). CI runs the contract, page and MCP tests and this check on every push, see the badge at the top.
 
 ## Why QDay
 
@@ -281,11 +332,30 @@ otherwise. It belongs on QDay for three reasons we can point at.
 - **The one place a quantum-safe key would go is isolated.** Every signature,
   owner or assistant, is recovered on one line of `_validateSignature`
   (`ECDSA.tryRecover`), and a key is simply the address its policy is stored
-  under. Aevum accounts sign with ECDSA today and the ML-DSA precompiles are
-  not on the testnet yet (Phase 2). When they arrive, that line and the key
-  identifier change; the policy, the counters and the refusals do not.
+  under. Aevum accounts sign with ECDSA today, and QDay's native ML-DSA
+  precompile is a Phase 2 item that is not on the testnet yet. A Solidity
+  ML-DSA verifier works on Aevum now but costs about 1.2M gas per check, which
+  is why it is not in the payment path. When the precompile arrives, that line
+  and the key identifier change; the policy, the counters and the refusals do
+  not.
 
-Roadmap: https://wiki.qday.info/guide/handbook/roadmap/qday-roadmap/
+## Roadmap
+
+Ours, lined up with [QDay's roadmap](https://wiki.qday.info/guide/handbook/roadmap/qday-roadmap/):
+
+1. **Now, testnet.** The account, the page, `allowance-mcp` v0.1.0 and the open
+   key above. Known gaps are listed under Known limitations.
+2. **USD8 on mainnet (QDay mainnet, February 2027).** The same contract with
+   the payment token switched to USD8, and an audit before any real money.
+3. **Phase 1.5, agent wallets and session keys.** Keep the policy, move the key
+   format to whatever QDay ships for session keys. If QDay ships an ERC-8004
+   registry, the key's worst hour goes into its registration file so a merchant
+   can read it before accepting a payment.
+4. **Phase 2, ML-DSA precompile.** Swap the one `ECDSA.tryRecover` line for the
+   precompile; the policy, the counters and the refusals stay as they are.
+5. **Product.** A rolling hour instead of a clock hour, so the two-caps edge
+   goes away, and the hosted connector from the Money section.
+
 
 ## Money
 
@@ -296,7 +366,7 @@ has to be readable. The business is around it.
   key management, alerts on refusals and a monthly report, paid per active key
   per month.
 - For invoice platforms and merchants: a "pay by assistant" option that accepts
-  payments from Allowance keys, with a small fee per settled payment in USD8.
+  payments from Worst Hour keys, with a small fee per settled payment in USD8.
 
 The first one needs nothing new on chain, so it can start on mainnet as soon as
 USD8 is live. Distribution starts where the assistant already is, as an MCP
@@ -348,10 +418,12 @@ and are written out in the next section.
 
 ## Developer feedback for QDay
 
-Notes from building on Aevum testnet between 16 and 20 November 2026. Nothing
-here stopped us. Each note cost somewhere between ten minutes and an evening,
-and a line in the docs would save the next team that time. All six were checked
-again on 20.11.2026 with the commands shown.
+Notes from building on Aevum testnet between 16 November and 6 December 2026.
+Nothing here stopped us. Each note cost somewhere between ten minutes and an
+evening, and a line in the docs would save the next team that time. Notes 1 to
+6 were checked again on 20.11.2026 with the commands shown, note 7 was measured
+on 06.12.2026. Three of them went to the starter kit as
+[qday-io/aevum-starter-kit#4](https://github.com/qday-io/aevum-starter-kit/issues/4).
 
 **1. The bundler answers 403 to Python's standard HTTP client.**
 `urllib.request` introduces itself as `Python-urllib/3.x`, and
@@ -458,6 +530,20 @@ mainnet and sent the test tokens on to the owner of the accounts. The same rule
 in the wiki's getting started page would reach people before they make a fresh
 key.
 
+**7. The bundler refuses an operation in the last minute of the hour it names.**
+An account that names its clock hour in the nonce key (ours does, that is how
+operations are counted per hour) hits this at every turn of the hour. On
+06.12.2026 we sent operations named for the current hour at different
+distances from its end. The bundler accepted one sent 74 seconds before the
+end and refused ones sent 54, 39 and 24 seconds before it, with "expired or
+has an invalid time range". Our reading is that the bundler keeps a safety
+margin of about a minute before `validUntil`.
+
+What we did: the page and `allowance-mcp` stop sending in the last 90 seconds
+of every hour (`HOUR_TAIL_SECONDS` in `web/lib/config.js`) and tell the user
+to wait for the new hour. A line in the bundler docs with the exact margin
+would let other teams pick the number instead of measuring it.
+
 ## The arena page
 
 `web/` is the page from the first section. The server keeps the page key, parses
@@ -484,8 +570,8 @@ address other than its three recipients.
 tools. `pay_invoice` pays a recipient by name from the key's address book.
 `pay_address` pays any address it is given and checks nothing, on purpose: the
 account decides. `account_status` reads the limits and what is left of them.
-The release has it as one file, `allowance-mcp.mjs`, that runs on Node 20 with
-no install. Install steps and the config block are in [mcp/README.md](mcp/README.md).
+The [release v0.1.0](https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0)
+has it as one file, `allowance-mcp.mjs`, that runs on Node 20 with no install. Install steps and the config block are in [mcp/README.md](mcp/README.md).
 
 ## Known limitations
 
@@ -509,10 +595,11 @@ no install. Install steps and the config block are in [mcp/README.md](mcp/README
 - The recipients are three addresses we control, so honest payments go in a
   circle.
 - `allowance-mcp` comes from the GitHub release or this repository, not from npm.
-- TODO: the "overprice the gas" button and the worst hour number are built into
-  the page and switched off (`ARENA_GAS_BUTTON`, `ARENA_WORST_HOUR`).
+- The "overprice the gas" button is built into the page and switched off
+  (`ARENA_GAS_BUTTON`), to keep the page's deposit for real attempts. The same
+  refusal is shown from the terminal in the video and in the proof table.
 - The owner is one ordinary key with no recovery.
-- One person and one AI agent built this in a few days.
+- One person and one AI agent built this between 16.11 and 11.12.2026.
 
 ## Built during the hackathon
 
@@ -552,6 +639,70 @@ Two of the rules in the policy exist because the agent attacked its own work
 during the build. It found that an assistant key could price one operation at
 0.21 tQDAY, and that a counter placed in execution could be bypassed with a
 batch. Both are now closed by tests and invariants 5 and 6.
+
+## Environment variables
+
+Nothing here is secret except the keys, and the keys never go into the
+repository: locally they are read from files in `~/.aevum_keys`, on Vercel from
+the host's variables.
+
+| Variable | Where | Default | Meaning |
+|---|---|---|---|
+| `AEVUM_RPC` | page | `https://rpc-test.qday.info` | Aevum testnet RPC |
+| `AEVUM_BUNDLER` | page | `https://bundler.qday.info` | QDay's public ERC-4337 bundler |
+| `PAGE_ACCOUNT` | page | `0xdB09...8793` | the account the page pays from |
+| `PAGE_DEPLOY_BLOCK` | page | `3395845` | where the event scan for the counters starts |
+| `PAGE_AGENT_KEY_FILE` / `PAGE_AGENT_KEY` | page | none | the page's assistant key, file locally, variable on the host |
+| `IP_LIMIT_PER_HOUR` | page | `5` | attempts per visitor per hour |
+| `PAGE_MAX_OPS_PER_HOUR`, `PAGE_MAX_OPS_PER_DAY` | page | `24`, `200` | ceilings for the whole page, below the contract's 30 |
+| `MIN_DEPOSIT_TQDAY` | page | `0.1` | the page stops sending below this deposit |
+| `ARENA_WORST_HOUR` | page | `1` | shows the worst hour read from the contract |
+| `ARENA_GAS_BUTTON` | page | `0` | the "overprice the gas" button |
+| `ARENA_OPEN_KEY`, `OPEN_KEY_PRIVATE`, `OPEN_KEY_ADDRESS`, `OPEN_ACCOUNT`, `OPEN_KEY_UNTIL` | page | off | the "Take the key" block |
+| `ALLOWANCE_ACCOUNT` | MCP | none, required | the account the assistant pays from |
+| `ALLOWANCE_AGENT_KEY_FILE` / `ALLOWANCE_AGENT_KEY` | MCP | none, one required | the assistant key |
+| `ALLOWANCE_RPC`, `ALLOWANCE_BUNDLER` | MCP | the public testnet endpoints | |
+
+## One UserOperation, request and answer
+
+What `allowance-mcp` sent for the first try with the open key, as the bundler
+returns it from `eth_getUserOperationByHash`. `callData` is
+`pay(key, to, amount, ref)` with `to = 0x...dEaD` and 10000 units (0.01 tUSD8).
+The nonce key carries the clock hour, which is how operations are counted per
+hour inside validation.
+
+```json
+{
+  "sender": "0x16553b26be191119014e7ca310f9551701ed1cf5",
+  "nonce": "0x5b44d5b00000000000079d940000000000000000",
+  "callData": "0x3e8bca68000000000000000000000000c60286970a1a4b17640fb56460ea5d576df1107c000000000000000000000000000000000000000000000000000000000000dead0000000000000000000000000000000000000000000000000000000000002710bacf0759...",
+  "callGasLimit": "0x15f90",
+  "verificationGasLimit": "0x1fbd0",
+  "preVerificationGas": "0xd6d8",
+  "maxPriorityFeePerGas": "0x47868bf9",
+  "maxFeePerGas": "0x47868c07",
+  "signature": "0x079df412...6ea9eac1b"
+}
+```
+
+The answer to `eth_getUserOperationReceipt`, shortened:
+
+```json
+{
+  "userOpHash": "0x275aa97efeba722df447eb4ae41b7a40538eb087e1ad8b6424ae8ba1fa4435d2",
+  "entryPoint": "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+  "paymaster": "0x0000000000000000000000000000000000000000",
+  "actualGasCost": "0x8a16ad375c00",
+  "actualGasUsed": "0x1ee3d",
+  "success": true,
+  "receipt": { "transactionHash": "0x47c3194332e9ec9b7b09b6d8ea66a500e71d7b4c24118d9b5b0f403a4931f191", "status": "0x1" }
+}
+```
+
+`success: true` with a refusal inside is the point of the design: the account
+does not revert, it writes `PaymentDenied` with code 2 into the same
+transaction, so the refusal costs about 0.00015 tQDAY (`actualGasCost`) and
+stays on chain with a reason.
 
 ## Reproduce
 
