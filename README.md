@@ -1,6 +1,13 @@
-# Allowance
+# Worst Hour
 
 **Live page: https://aevum-allowance-arena.vercel.app** [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
+
+Before your AI assistant gets a key, you sign the most it can ever cost you
+in a clock hour: 0.25 tUSD8 and 0.0165 tQDAY of gas. The network holds that
+number, whatever the assistant is told and whoever holds its key.
+
+Worst Hour is an allowance for your AI assistant. The repository and the code
+still use the working name Allowance.
 
 An AI assistant can already pay small bills for you. The trouble is that it
 also pays the line somebody slipped into the invoice. Anthropic tested its own
@@ -9,14 +16,15 @@ browser agent against deliberate attacks, and with every defense switched on,
 ([Anthropic, August 2025](https://claude.com/blog/claude-for-chrome)). One in
 nine is fine for a draft email. For money it is not.
 
-Allowance is a wallet for a person who lets an AI assistant pay small bills. The
+Worst Hour is a wallet for a person who lets an AI assistant pay small bills. The
 person keeps the main key. The assistant gets a second key that can do one thing:
 pay a listed recipient, in the tUSD8 test stablecoin, inside limits the owner
 set. Assistants get talked into things, so the limits live in the wallet and not
 in the assistant. The owner knows the worst hour in advance. With the limits
 used here, one assistant key can move at most 0.25 tUSD8 in an hour and burn at
 most 0.0165 tQDAY of the owner's gas in that hour, whatever the assistant was
-told and whoever holds its key.
+told and whoever holds its key. The cap counts by clock hour (from :00 to :00),
+so across the turn of an hour one key can spend two caps within a few minutes.
 
 **You write the attack. The contract answers on chain.** Type a trick on the
 page, or connect your own assistant over MCP and try to talk it into paying.
@@ -524,6 +532,12 @@ list:
 | 17.11.2026 09:35 | `a979541` | [0xfc2ec171...e565c](https://explorer-test.qday.info/tx/0xfc2ec171adfbbacad4718dafb72d0c04256b59d890ded3ebf9c0d3b9faae565c) |
 | 17.11.2026 21:50 | `80b50a3` | [0x12d94735...bba27](https://explorer-test.qday.info/tx/0x12d94735ce9466261850b7acfffd70b3a46a0401ccba41e73495c46448fbba27) |
 | 18.11.2026 21:50 | `80b50a3` | [0xf6662bba...5d87e](https://explorer-test.qday.info/tx/0xf6662bba444d11c9ff2126cd2a9590456ca324ddf5128cac2c9549224895d87e) |
+
+The script runs on the author's laptop, so it has gaps. There is no anchor for
+30.11, 03.12 and 07.12: the laptop was asleep or offline, and on 07.12 all three
+tries ended with "RPC not reachable". The 03.12 anchor went out the next
+morning, 04.12 08:54 UTC. We left the gaps as they are instead of filling them
+later.
 
 ## Role of AI tools
 
