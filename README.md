@@ -1,6 +1,6 @@
 # Worst Hour
 
-**Live page: https://aevum-allowance-arena.vercel.app** [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
+**Live page: https://aevum-allowance-arena.vercel.app** · **Video (2:39): https://youtu.be/HEYt8oxwMFE** · [For judges](JUDGE.md) [![CI](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitriyTopka/aevum-allowance/actions/workflows/ci.yml)
 
 Before your AI assistant gets a key, you sign the most it can ever cost you
 in a clock hour: 0.25 tUSD8 and 0.0165 tQDAY of gas. The network holds that
@@ -511,7 +511,6 @@ no install. Install steps and the config block are in [mcp/README.md](mcp/README
 - `allowance-mcp` comes from the GitHub release or this repository, not from npm.
 - TODO: the "overprice the gas" button and the worst hour number are built into
   the page and switched off (`ARENA_GAS_BUTTON`, `ARENA_WORST_HOUR`).
-- TODO: demo video link.
 - The owner is one ordinary key with no recovery.
 - One person and one AI agent built this in a few days.
 

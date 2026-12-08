@@ -6,7 +6,7 @@ number, whatever the assistant is told. The repository and the code use the
 working name Allowance.
 
 - Live page, no wallet needed: https://aevum-allowance-arena.vercel.app
-- Demo video (2:38): TODO link
+- Demo video (2:39): https://youtu.be/HEYt8oxwMFE
 - Full README: [README.md](README.md)
 
 ## Five minutes, in this order
