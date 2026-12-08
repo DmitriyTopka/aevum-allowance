@@ -533,10 +533,10 @@ list:
 | 17.11.2026 21:50 | `80b50a3` | [0x12d94735...bba27](https://explorer-test.qday.info/tx/0x12d94735ce9466261850b7acfffd70b3a46a0401ccba41e73495c46448fbba27) |
 | 18.11.2026 21:50 | `80b50a3` | [0xf6662bba...5d87e](https://explorer-test.qday.info/tx/0xf6662bba444d11c9ff2126cd2a9590456ca324ddf5128cac2c9549224895d87e) |
 
-The script runs on the author's laptop, so it has gaps. There is no anchor for
-30.11, 03.12 and 07.12: the laptop was asleep or offline, and on 07.12 all three
-tries ended with "RPC not reachable". The 03.12 anchor went out the next
-morning, 04.12 08:54 UTC. We left the gaps as they are instead of filling them
+The script runs on the author's laptop, so it has gaps. The evening anchor is
+missing on 30.11, 03.12, 04.12 and 07.12: the laptop was asleep or offline, and
+on 07.12 all three tries ended with "RPC not reachable". Between 02.12 and
+05.12 there is one anchor, sent on the morning of 04.12, 08:54 UTC. We left the gaps as they are instead of filling them
 later.
 
 ## Role of AI tools
