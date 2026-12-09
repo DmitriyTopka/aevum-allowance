@@ -41,6 +41,14 @@ refuses it, the refusal stays on chain as a `PaymentDenied` event anyone can
 count. All 35 injection attacks we built from the AgentDojo banking suite got
 the same answer.
 
+<p>
+<img src="docs/img/arena_top.png" width="300" alt="The live page on a phone: the worst hour, 0.25 tUSD8 and 0.0165 tQDAY, signed before the key">
+<img src="docs/img/arena_refusal.png" width="300" alt="The answer after pressing pay: refused on chain, PaymentDenied code 2, no money moved, gas 0.000124 tQDAY">
+</p>
+
+The live page on a phone, 09.12.2026: the worst hour on top, and the answer to
+the planted line, refused on chain in 2.8 s with a hash.
+
 ## Judges, 60 seconds
 
 Nothing to install and no wallet needed. The page talks to our own test account
