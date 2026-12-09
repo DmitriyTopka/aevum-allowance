@@ -26,7 +26,7 @@ createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   try {
     if (routes[path]) return await routes[path](req, res);
-    const file = normalize(join(root, "public", path === "/" ? "index.html" : path));
+    const file = normalize(join(root, "public", path.endsWith("/") ? path + "index.html" : path));
     if (!file.startsWith(join(root, "public"))) throw new Error("outside public");
     const data = await readFile(file);
     res.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" });

@@ -42,6 +42,7 @@ export const FLAGS = {
   gasButton: flag("ARENA_GAS_BUTTON"),
   worstHour: flag("ARENA_WORST_HOUR"),
   openKey: flag("ARENA_OPEN_KEY"),
+  policyPage: flag("ARENA_POLICY_PAGE"),
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;

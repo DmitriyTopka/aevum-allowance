@@ -180,6 +180,7 @@
       <div><b id="whOps">...</b><span>operations at most</span></div>
     </div>
     <p id="worstText"></p>
+    <p id="policyLink" hidden><a href="/policy/">Name your own limits and see their worst hour before you sign</a>. Nothing is sent from that page.</p>
   </section>
 
   <section class="extra" id="keyBox" hidden>
@@ -337,6 +338,7 @@ async function refresh(fresh) {
     }).join("");
     $("gasBox").hidden = !s.flags.gasButton;
     $("worstBox").hidden = !s.worstHour;
+    $("policyLink").hidden = !s.flags.policyPage;
     if (s.worstHour) {
       const w = s.worstHour;
       $("wlTusd8").textContent = $("whTusd8").textContent = w.tusd8;

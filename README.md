@@ -74,7 +74,13 @@ reaches that account only.
 4. Check the score without trusting the page. The three counters (attempts,
    refused on chain, tUSD8 lost to tricks) are read from events of
    [the page account](https://explorer-test.qday.info/address/0xdB09d34Cf40Ac0cDEEAdAFDe753C8c6bB0548793).
-   On 19.11.2026 they read 5 attempts, 4 refused, 0 tUSD8 lost to tricks.
+   On 09.12.2026 they read 7 attempts, 6 refused, 1 paid, 0 tUSD8 lost to tricks.
+5. Be the owner for a minute: https://aevum-allowance-arena.vercel.app/policy/.
+   Change any limit and the worst hour moves before anything is signed. The page
+   sends nothing. It prints the Foundry commands that create your own account
+   and grant a key with exactly those limits. The number comes from the same
+   function the arena uses, and `web/test/policy.test.mjs` checks that, and that
+   every refusal reads word for word like the contract's.
 
 A visitor gets 5 attempts an hour. If the page says the hour is used up, the
 transactions above and the tables below show the same outcomes.

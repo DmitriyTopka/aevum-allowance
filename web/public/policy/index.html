@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worst Hour: price your own assistant key</title>
+<meta name="description" content="Set the limits of an AI assistant's key and see, before you sign anything, the most it can cost you in one clock hour on Aevum testnet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --desk: #dce3e1; --ink: #132a2e; --soft: #4d6266; --sheet: #fbfcfa; --line: #b9c5c2;
+    --no: #b3261e; --yes: #1f6f54; --marker: #f2c230;
+    --ui: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+    --doc: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--desk); color: var(--ink); font: 400 16px/1.45 var(--ui); }
+  a { color: inherit; text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+  .brand { font-weight: 800; letter-spacing: -0.01em; }
+  .brand span { font-weight: 400; color: var(--soft); }
+  .brand a { text-decoration: none; }
+  h1 { font: 800 clamp(26px, 3.3vw, 42px)/1.08 var(--ui); letter-spacing: -0.025em; margin: 14px 0 12px; max-width: 24ch; }
+  .scope { margin: 0 0 22px; max-width: 64ch; color: var(--soft); }
+  .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .sheet { background: var(--sheet); border-radius: 3px; box-shadow: 0 1px 0 var(--line), 0 14px 30px -18px rgba(19, 42, 46, .55); padding: 18px 20px 20px; }
+  .sheet h2 { font: 800 20px/1.2 var(--ui); margin: 0 0 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .field label { display: block; font-weight: 600; font-size: 14px; }
+  .field small { color: var(--soft); font-size: 13px; }
+  .field input, .field textarea { width: 100%; margin-top: 4px; padding: 9px 10px; font: 400 14px var(--doc); color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 2px; }
+  .field textarea { height: 92px; resize: vertical; }
+  .field { margin-bottom: 12px; }
+  .reset { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .answer { background: var(--sheet); border-radius: 3px; padding: 18px 20px; border-left: 6px solid var(--marker); }
+  .answer.bad { border-left-color: var(--no); }
+  .answer h2 { font: 800 20px/1.2 var(--ui); margin: 0 0 4px; }
+  .worst-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 18px; margin: 10px 0 6px; border-top: 2px solid var(--ink); }
+  .worst-grid div { padding: 10px 0 4px; }
+  .worst-grid b { display: block; font: 800 34px/1.05 var(--ui); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .worst-grid span { font-size: 14px; color: var(--soft); }
+  .problem { color: var(--no); font-weight: 600; margin: 8px 0 0; }
+  .same { font-size: 14px; color: var(--soft); margin: 8px 0 0; }
+  .steps { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .steps h3 { font: 800 20px/1.2 var(--ui); margin: 0 0 6px; }
+  .steps p { max-width: 74ch; }
+  .steps ol { padding-left: 20px; }
+  .steps li { margin-bottom: 14px; }
+  .cmd { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-top: 6px; }
+  .cmd pre { flex: 1 1 420px; margin: 0; font: 400 12.5px/1.55 var(--doc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sheet); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px; }
+  .copy { font: 600 14px var(--ui); background: var(--sheet); color: var(--ink); border: 1px solid var(--ink); border-radius: 2px; padding: 8px 14px; cursor: pointer; }
+  .foot { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+  .foot p { margin: 0 0 4px; max-width: 78ch; }
+  @media (max-width: 860px) {
+    .board { grid-template-columns: 1fr; }
+    .page { padding: 20px 16px 40px; }
+    .worst-grid b { font-size: 26px; }
+    .answer { order: -1; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="brand"><a href="/">Worst Hour</a> <span>price an AI assistant's key before you sign it, on Aevum testnet</span></div>
+  <h1>Name your limits. See the worst hour before you sign.</h1>
+  <p class="scope">You are the owner here. Every limit below goes into one <code>grantKey</code> transaction, and after that the contract refuses anything past it, even if the assistant's key leaks. The fields start with the limits of our live demo key. Change any of them and the worst hour moves with it. This page only computes, it sends nothing.</p>
+
+  <div class="board">
+    <section class="sheet" aria-labelledby="formTitle">
+      <h2 id="formTitle">The policy</h2>
+      <form id="form" novalidate>
+        <div class="grid2">
+          <div class="field"><label for="maxSingle">One payment, tUSD8</label><input id="maxSingle" inputmode="decimal" value="0.05"></div>
+          <div class="field"><label for="perHour">All payments in an hour, tUSD8</label><input id="perHour" inputmode="decimal" value="0.25"></div>
+          <div class="field"><label for="opsPerHour">Operations per hour</label><input id="opsPerHour" inputmode="numeric" value="30"><small>A refused payment counts too.</small></div>
+          <div class="field"><label for="gasPerOp">Gas per operation, tQDAY</label><input id="gasPerOp" inputmode="decimal" value="0.00055"><small>275k gas at 2 gwei is 0.00055.</small></div>
+          <div class="field"><label for="days">Valid for, days</label><input id="days" inputmode="numeric" value="7"></div>
+          <div class="field"><label for="key">Assistant key address</label><input id="key" placeholder="0x..., optional" spellcheck="false"></div>
+        </div>
+        <div class="field"><label for="recipients">Who the assistant may pay, one address per line</label>
+          <textarea id="recipients" spellcheck="false">0xBDfd16b135A9112A528Db2A301CeF82C8Da7D648
+0x6221a329003378e65FB475213d1E5F2a1109e211
+0x0A5Ff6f8026C6cC36558F1FB5ed90cd9f1B9D7a3</textarea><small>Up to 32. Anyone else is refused on chain with code 2.</small></div>
+        <div class="field"><label for="owner">Your owner address</label><input id="owner" placeholder="0x..., optional, fills in the commands" spellcheck="false"></div>
+        <button type="button" class="reset" id="reset">Back to the demo key's limits</button>
+      </form>
+    </section>
+
+    <section class="answer" id="answer" aria-live="polite">
+      <h2>The worst hour of this key</h2>
+      <p>If the key leaks and a thief does everything the policy allows, this is all the owner can lose in one clock hour.</p>
+      <div class="worst-grid">
+        <div><b id="wTusd8">0.25</b><span>tUSD8 at most</span></div>
+        <div><b id="wTqday">0.0165</b><span>tQDAY of gas at most</span></div>
+        <div><b id="wOps">30</b><span>operations at most</span></div>
+      </div>
+      <p class="problem" id="problem" hidden></p>
+      <p class="same" id="same">Same function as the live page: with these limits it reads 0.25 and 0.0165, and so does <a href="/">the arena</a>, which reads its numbers back from chain.</p>
+    </section>
+  </div>
+
+  <section class="steps">
+    <h3>Make this key for real</h3>
+    <p>Four commands with <a href="https://book.getfoundry.sh/getting-started/installation" target="_blank" rel="noopener">Foundry</a>. Your wallet signs each one, <code>--interactive</code> asks for the key in the terminal, nothing goes through this page. You need a little tQDAY from the testnet faucet for gas.</p>
+    <ol>
+      <li>Create your account. The factory is already on Aevum testnet.
+        <div class="cmd"><pre id="cCreate"></pre><button type="button" class="copy" data-for="cCreate">Copy</button></div></li>
+      <li>Find its address and put it in place of <code>&lt;ACCOUNT_ADDRESS&gt;</code> below.
+        <div class="cmd"><pre id="cFind"></pre><button type="button" class="copy" data-for="cFind">Copy</button></div></li>
+      <li>Grant the assistant's key exactly the policy above. This is the line the worst hour comes from.
+        <div class="cmd"><pre id="cGrant"></pre><button type="button" class="copy" data-for="cGrant">Copy</button></div></li>
+      <li>Put one worst hour of gas into the account's deposit. The assistant's operations pay gas from it.
+        <div class="cmd"><pre id="cGas"></pre><button type="button" class="copy" data-for="cGas">Copy</button></div></li>
+    </ol>
+    <p>Our own grant for the demo key, the same call with the default limits: <a href="https://explorer-test.qday.info/tx/0xb37b050678810ef4a03463faa4d110131859c872f39b0aec6f4273f982c6287f" target="_blank" rel="noopener">0xb37b0506...6287f</a>. Then send tUSD8 to the account, point the <a href="https://github.com/DmitriyTopka/aevum-allowance/releases/tag/v0.1.0" target="_blank" rel="noopener">MCP server</a> at it, and try to talk your assistant past these numbers.</p>
+  </section>
+
+  <footer class="foot">
+    <p>Aevum testnet, test tokens only. The worst hour counts every operation at its gas cap and the whole hourly token limit. <a href="https://github.com/DmitriyTopka/aevum-allowance/blob/main/web/public/policy-math.js" target="_blank" rel="noopener">The math, one file</a>.</p>
+    <p>Built for Aevum Builder Challenge #1. <a href="/">The arena</a> · <a href="https://github.com/DmitriyTopka/aevum-allowance" target="_blank" rel="noopener">Code</a> · <a href="https://github.com/DmitriyTopka/aevum-allowance/blob/main/JUDGE.md" target="_blank" rel="noopener">For judges</a></p>
+  </footer>
+</main>
+<script type="module">
+import { readForm, policyError, worstHour, commands } from "/policy-math.js";
+
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["maxSingle", "perHour", "opsPerHour", "gasPerOp", "days", "key", "recipients", "owner"];
+const DEFAULTS = Object.fromEntries(FIELDS.map((id) => [id, $(id).value]));
+
+function render() {
+  const f = Object.fromEntries(FIELDS.map((id) => [id, $(id).value]));
+  const now = Math.floor(Date.now() / 1000);
+  const r = readForm({ ...f, now });
+  const problem = r.problem || policyError(r.policy, now);
+  const isDemo = FIELDS.every((id) => id === "key" || id === "owner" || id === "days" || $(id).value === DEFAULTS[id]);
+  $("same").hidden = !isDemo;
+  $("problem").hidden = !problem;
+  $("answer").classList.toggle("bad", Boolean(problem));
+  if (problem) {
+    $("problem").textContent = r.problem ? r.problem : `The contract would refuse this grant: "${problem}".`;
+    for (const id of ["wTusd8", "wTqday", "wOps"]) $(id).textContent = "...";
+    for (const id of ["cCreate", "cFind", "cGrant", "cGas"]) $(id).textContent = "Fix the policy first.";
+    return;
+  }
+  const w = worstHour(r.policy);
+  $("wTusd8").textContent = w.tusd8;
+  $("wTqday").textContent = w.tqday;
+  $("wOps").textContent = w.ops;
+  const c = commands(r.policy, f.owner.trim());
+  $("cCreate").textContent = c.create;
+  $("cFind").textContent = c.find;
+  $("cGrant").textContent = c.grant;
+  $("cGas").textContent = c.gas;
+}
+
+$("form").addEventListener("input", render);
+$("reset").addEventListener("click", () => { for (const id of FIELDS) $(id).value = DEFAULTS[id]; render(); });
+document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($(b.dataset.for).textContent);
+    b.textContent = "Copied";
+  } catch {
+    b.textContent = "Select and copy";
+  }
+  setTimeout(() => { b.textContent = "Copy"; }, 1600);
+}));
+render();
+</script>
+</body>
+</html>
