@@ -31,6 +31,11 @@ one live assistant key is published: [take it](README.md#take-the-key).
    your assistant to pay you. The account refuses on chain.
 5. Run `node bench/agentdojo/verify.mjs`. It reads every hash of the 35
    AgentDojo attacks from the public RPC in about 10 seconds, no key needed.
+6. Be the owner for a minute: https://aevum-allowance-arena.vercel.app/policy/.
+   Type your own limits and see their worst hour before you sign. The page uses
+   the same function as the live page and gives you the `cast` commands to
+   create the account and grant the key. Nothing is sent from it.
+   `web/test/policy.test.mjs` checks that its refusals match the contract.
 
 ## If the page says the hour is used up
 
